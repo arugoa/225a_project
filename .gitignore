@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.vscode/
+dataset/*
+features/*
+models/*
+results/*
+!dataset/.gitkeep
+!features/.gitkeep
+!models/.gitkeep
+!results/.gitkeep
+!dataset/manifest.csv
+wandb/
+*.pt
+*.npy
