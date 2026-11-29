@@ -169,7 +169,7 @@ class GMMClassifier:
             self.bic_table[c] = dict(zip(k_grid, bics))
         return self
 
-    def loglik(self, Z, pos=None):
+    def loglik(self, Z):
         return torch.stack([g.log_prob(Z) for g in self.gmms], 1)
 
     def log_marginal(self, Z):
@@ -220,7 +220,7 @@ class LogReg(Saveable):
                 opt.step()
             if val is not None:
                 with torch.no_grad():
-                    Zv, yv, _ = val
+                    Zv, yv = val
                     acc = (self._logits(Zv).argmax(1) == yv).float().mean().item()
                 if acc > best:
                     best = acc

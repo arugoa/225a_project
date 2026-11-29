@@ -77,8 +77,8 @@ def plot_components(p_scene_given_comp, kl, usage, classes, path, top=16):
     return _save(fig, path)
 
 
-def plot_component_hist(p_scene_given_comp, usage, classes, path, top=6):
-    """Per-scene histogram of component usage: p(component | scene) for the top components."""
+def plot_component_hist(p_scene_given_comp, usage, classes, path):
+    """Per-scene histogram of component usage: p(component | scene)."""
     # p(comp | scene) ∝ p(scene | comp) * usage(comp)
     joint = p_scene_given_comp * usage[:, None]
     p_comp_scene = joint / joint.sum(0, keepdims=True).clip(1e-12)

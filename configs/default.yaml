@@ -40,4 +40,4 @@ reg: 0.001                 # covariance ridge (relative)
 n_heatmap_images: 6
 ood_patch_subsample: 200000
 
-tracker: {backend: wandb, project: patch-bayes, enabled: true}
+tracker: {project: patch-bayes, enabled: true}

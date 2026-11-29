@@ -85,7 +85,7 @@ def main():
 
     lr = cfg["logreg"]
     kw = dict(epochs=lr["epochs"], lr=lr["lr"], wd=lr["wd"], batch_size=lr["batch_size"], seed=cfg["seed"])
-    models["logreg"] = LogReg(K, **kw).fit(Ztr, Ytr_p, val=(Zva, Yva_p, None))
+    models["logreg"] = LogReg(K, **kw).fit(Ztr, Ytr_p, val=(Zva, Yva_p))
 
     Ctr, Cva = cls_tok[tr_idx].float().to(dev), cls_tok[va_idx].float().to(dev)
     print("fitting per-class 384-dimensional CLS GMMs ...")
@@ -93,7 +93,7 @@ def main():
                                              cfg["reg"], cfg["gmm_max_samples"], cfg["seed"])
     print("CLS GMM components per class:", dict(zip(classes, models["cls_gmm"].chosen)))
     models["cls_logreg"] = LogReg(K, epochs=300, lr=1e-2, wd=1e-3, batch_size=len(Ctr), seed=cfg["seed"]).fit(
-        Ctr, ytr_img, val=(Cva, yva_img, None))
+        Ctr, ytr_img, val=(Cva, yva_img))
 
     print("fitting shared GMM ...")
     sub = torch.randperm(len(Ztr), generator=g)[:200000].to(dev)
@@ -105,8 +105,6 @@ def main():
         m = models[name]
         ll = m.loglik(Zva)
         metrics[f"val/{name}/patch_acc"] = accuracy(ll, m.log_prior, Yva_p)
-        img_ll = ll.reshape(len(va_idx), P, K).sum(1)
-        metrics[f"val/{name}/image_acc_all_patches"] = accuracy(img_ll, m.log_prior, yva_img)
     m = models["cls_gmm"]
     metrics["val/cls_gmm/image_acc"] = accuracy(m.loglik(Cva), m.log_prior, yva_img)
     m = models["cls_logreg"]
