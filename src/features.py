@@ -1,8 +1,12 @@
 """GPU feature extraction with frozen DINOv3 ViT-S/16.
 
-Images are resized to cfg['image_size'] (256 -> 16x16 = 256 patches), passed once through
-the model, and the CLS + register tokens are stripped from the patch grid. Features are
-cached in features/<key>.pt (fp16) and aligned with the manifest row order.
+Images are resized to cfg['image_size'] (256 -> 16x16 = 256 patches). The cache keeps:
+
+- `patches`: all 384-dimensional patch tokens, later PCA-reduced for patch-GMM training;
+- `cls`: one raw 384-dimensional CLS token per image, used directly by the CLS GMM;
+- `grid`: spatial grid size, used for reporting and patch heatmaps.
+
+Features are cached in features/<key>.pt (fp16) and aligned with the manifest row order.
 """
 import hashlib
 

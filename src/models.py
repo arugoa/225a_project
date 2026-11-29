@@ -1,11 +1,16 @@
-"""Probabilistic models in PyTorch (run on GPU).
+"""Probabilistic models used by the GMM-focused project.
 
-Every class-conditional model exposes
-    loglik(Z, pos=None) -> [n, K]   log p(z | class) (up to a per-row constant for LogReg)
-    log_prior                       [K]
-so posterior = softmax(loglik + log_prior) for all of them. Generative models also
-expose log_marginal(Z) = log sum_y p(z|y)p(y) for OOD scoring.
+The active generative models are:
+- `GMMClassifier`: one Gaussian-mixture density per scene, for PCA-reduced patches or raw CLS tokens;
+- `GMM`: the unlabeled shared mixture used for patch-mixture analysis.
+
+`GMMClassifier.loglik()` is `[n, K]`; `GMMClassifier.log_prior` is `[K]`. Posteriors are
+`softmax(loglik + log_prior)`. `log_marginal()` supplies density-based OOD scores.
+
+`LogReg` is a discriminative patch/CLS baseline. Its `loglik()` is normalized as
+`log-softmax(logit) - log_prior`, so adding `log_prior` restores the posterior logits.
 """
+
 import math
 
 import torch
@@ -63,45 +68,6 @@ class PCA(Saveable):
         res = (y[:, d:] ** 2).sum(1) / sigma2
         const = D * LOG2PI + torch.log(lam[:d]).sum() + (D - d) * torch.log(sigma2)
         return (-0.5 * (const + sig + res)).mean().item()
-
-
-# --------------------------------------------------------------- Gaussian (LDA/QDA)
-class GaussianClassifier(Saveable):
-    def __init__(self, kind="qda", reg=1e-3):
-        assert kind in ("lda", "qda")
-        self.kind, self.reg = kind, reg
-
-    def fit(self, Z, y, K):
-        d = Z.shape[1]
-        self.K = K
-        self.log_prior = class_log_prior(y, K).to(Z.device)
-        self.mu = torch.stack([Z[y == k].mean(0) for k in range(K)])
-        covs = []
-        for k in range(K):
-            Zk = Z[y == k] - self.mu[k]
-            covs.append(Zk.T @ Zk / (len(Zk) - 1))
-        covs = torch.stack(covs)
-        if self.kind == "lda":
-            w = self.log_prior.exp()
-            covs = (w[:, None, None] * covs).sum(0, keepdim=True).expand(K, d, d)
-        eye = torch.eye(d, device=Z.device)
-        covs = covs + self.reg * covs.diagonal(dim1=1, dim2=2).mean(1)[:, None, None] * eye
-        self.L = torch.linalg.cholesky(covs)
-        self.logdet = 2 * torch.log(self.L.diagonal(dim1=1, dim2=2)).sum(1)
-        return self
-
-    def loglik(self, Z, pos=None):
-        def f(Zc):
-            d = Zc.shape[1]
-            out = []
-            for k in range(self.K):
-                s = torch.linalg.solve_triangular(self.L[k], (Zc - self.mu[k]).T, upper=False)
-                out.append(-0.5 * ((s ** 2).sum(0) + self.logdet[k] + d * LOG2PI))
-            return torch.stack(out, 1)
-        return batched(f, Z, 65536)
-
-    def log_marginal(self, Z):
-        return torch.logsumexp(self.loglik(Z) + self.log_prior, 1)
 
 
 # ------------------------------------------------------------------------------ GMM
@@ -223,59 +189,52 @@ class GMMClassifier:
 
 # ------------------------------------------------------------- logistic regression
 class LogReg(Saveable):
-    """Softmax regression on standardised features, optionally plus a per-position bias
-    (equivalent to concatenating a one-hot position). use_feat=False gives a position-only model.
-    loglik = log-softmax - log prior, valid as a likelihood up to a constant independent of class."""
+    """Softmax regression baseline for PCA-reduced patches or raw CLS tokens.
+    loglik = log-softmax(logit) - log_prior, valid as a likelihood up to a class-independent constant.
+    """
 
-    def __init__(self, K, n_pos=0, use_feat=True, epochs=20, lr=3e-3, wd=1e-4, batch_size=16384, seed=0):
-        self.K, self.n_pos, self.use_feat = K, n_pos, use_feat
+    def __init__(self, K, epochs=20, lr=3e-3, wd=1e-4, batch_size=16384, seed=0):
+        self.K = K
         self.epochs, self.lr, self.wd, self.batch_size, self.seed = epochs, lr, wd, batch_size, seed
 
-    def _logits(self, Z, pos):
-        out = self.b.expand(len(Z), -1)
-        if self.use_feat:
-            out = out + ((Z - self.m) / self.s) @ self.W
-        if self.n_pos:
-            out = out + self.E[pos]
-        return out
+    def _logits(self, Z):
+        return self.b.expand(len(Z), -1) + ((Z - self.m) / self.s) @ self.W
 
-    def fit(self, Z, y, pos=None, val=None):
+    def fit(self, Z, y, val=None):
         dev, K = Z.device, self.K
         d = Z.shape[1]
         self.log_prior = class_log_prior(y, K).to(dev)
         self.m, self.s = Z.mean(0), Z.std(0) + 1e-6
         self.W = torch.zeros(d, K, device=dev, requires_grad=True)
         self.b = torch.zeros(K, device=dev, requires_grad=True)
-        self.E = torch.zeros(max(self.n_pos, 1), K, device=dev, requires_grad=True)
-        opt = torch.optim.Adam([self.W, self.b, self.E], lr=self.lr)
+        opt = torch.optim.Adam([self.W, self.b], lr=self.lr)
         g = torch.Generator(device=dev).manual_seed(self.seed)
         best, best_state = -1.0, None
         for _ in range(self.epochs):
             perm = torch.randperm(len(Z), generator=g, device=dev)
             for i in range(0, len(Z), self.batch_size):
                 idx = perm[i:i + self.batch_size]
-                p = pos[idx] if pos is not None else None
-                loss = F.cross_entropy(self._logits(Z[idx], p), y[idx]) + self.wd * (self.W ** 2).sum()
+                loss = F.cross_entropy(self._logits(Z[idx]), y[idx]) + self.wd * (self.W ** 2).sum()
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
             if val is not None:
                 with torch.no_grad():
-                    Zv, yv, pv = val
-                    acc = (self._logits(Zv, pv).argmax(1) == yv).float().mean().item()
+                    Zv, yv, _ = val
+                    acc = (self._logits(Zv).argmax(1) == yv).float().mean().item()
                 if acc > best:
                     best = acc
-                    best_state = [t.detach().clone() for t in (self.W, self.b, self.E)]
+                    best_state = [t.detach().clone() for t in (self.W, self.b)]
         if best_state is not None:
-            self.W, self.b, self.E = best_state
+            self.W, self.b = best_state
         else:
-            self.W, self.b, self.E = (t.detach() for t in (self.W, self.b, self.E))
+            self.W, self.b = (t.detach() for t in (self.W, self.b))
         return self
 
     @torch.no_grad()
-    def loglik(self, Z, pos=None):
-        f = lambda i: F.log_softmax(self._logits(Z[i:i + 131072], None if pos is None else pos[i:i + 131072]), 1)
-        lp = torch.cat([f(i) for i in range(0, len(Z), 131072)])
+    def loglik(self, Z):
+        lp = torch.cat([F.log_softmax(self._logits(Z[i:i + 131072]), 1)
+                        for i in range(0, len(Z), 131072)])
         return lp - self.log_prior
 
 

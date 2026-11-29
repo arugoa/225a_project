@@ -1,19 +1,16 @@
-"""Evaluation entry point: run the trained models on unseen (test) data.
+"""Evaluation entry point: run the focused GMM experiments on unseen test data.
 
-Steps:
-  1. Load models/<tag>/model.pt and verify the manifest hash matches (no split leakage).
-  2. Single-patch accuracy vs chance 1/K, mutual information, calibration, confusion matrices,
-     per-position accuracy map, position-only / shuffled-label controls, CLS baseline.
-  3. Sequential posterior-threshold testing: accuracy vs number of patches, random vs
-     informativeness (entropy) ordering, empirical vs nominal error, tempered posterior.
-  4. Mixture analysis: shared GMM vs scenes (NMI/ARI, KL ranking, component histograms),
-     informative vs ambiguous patches.
-  5. OOD detection of the held-out class (if the model was trained with --holdout).
-  6. Write results/<tag>/metrics.json and results/<tag>/figs/*.png, log to the tracker.
+Experiments:
+  1. Per-class GMM classification of individual PCA-reduced patches.
+  2. Per-class GMM classification of raw 384-dimensional CLS tokens.
+  3. Find each test image's lowest-entropy patch and use that patch for GMM classification.
+  4. GMM and logistic OOD detection for a held-out scene class.
+  5. Shared unsupervised GMM and patch-mixture interpretation.
+  6. Calibration, mutual information, confusion matrices, heatmaps, and CLS baselines.
 
 Usage:
   python main.py                        # evaluate models/full
-  python main.py --holdout beach        # evaluate models/holdout_beach (adds OOD experiment)
+  python main.py --holdout beach        # evaluate models/holdout_beach
 """
 import argparse
 import json
@@ -24,15 +21,12 @@ from scipy.stats import spearmanr
 
 from src import analysis as A
 from src import plots as PL
-from src import sequential as S
 from src import tracking
 from src.config import ROOT, get_device, load_config, run_tag, set_seed
 from src.data import load_manifest, manifest_hash
 from src.features import load_features
 from src.models import posterior
-from src.prep import load_artifacts, positions, project, select
-
-GEN = ["gmm", "qda", "logreg"]  # models used for the sequential experiments
+from src.prep import load_artifacts, project, select
 
 
 def to_py(o):
@@ -83,18 +77,15 @@ def main():
     P = patches.shape[1]
 
     te_idx, y = select(df, "test", classes)
-    va_idx, yva = select(df, "val", classes)
-    y, yva = y.to(dev), yva.to(dev)
+    y = y.to(dev)
     M = len(te_idx)
     yp = y.repeat_interleave(P)
     Zte = project(patches, te_idx, pca, d, dev)
-    Zva = project(patches, va_idx, pca, d, dev)
 
     def patch_ll(name, Z):
         m = models[name]
         n, p, dd = Z.shape
-        pos = positions(n, p, dev) if name in ("logreg_pos", "pos_only") else None
-        return m.loglik(Z.reshape(-1, dd), pos).reshape(n, p, -1)
+        return m.loglik(Z.reshape(-1, dd)).reshape(n, p, -1)
 
     res = {"tag": tag, "K": K, "chance": 1 / K, "n_test_images": M}
     figlist = []
@@ -105,7 +96,7 @@ def main():
     # ------------------------------------------------------------ 1. patch-level results
     lls, lps = {}, {}
     res["patch"] = {}
-    for name in ["lda", "qda", "gmm", "logreg", "logreg_pos", "pos_only", "qda_shuffled"]:
+    for name in ["gmm", "logreg"]:
         ll = patch_ll(name, Zte)
         lp = torch.log_softmax(ll + models[name].log_prior, -1)
         lls[name], lps[name] = ll, lp
@@ -116,21 +107,50 @@ def main():
             "mi_bits": A.mutual_information_bits(flat, yp, K),
             "ece": ece,
         }
-    m = models["cls_logreg"]
-    Cte = cls_tok[te_idx].float().to(dev)
-    cls_ll = m.loglik(Cte)
-    res["cls_logreg_image_acc"] = ((cls_ll + m.log_prior).argmax(-1) == y).float().mean().item()
-    res["max_mi_bits"] = float(np.log2(K))
 
-    # per-position accuracy map (layout confound check)
-    pos_acc = (lps["logreg"].argmax(-1) == y[:, None]).float().mean(0)
-    res["position"] = {"acc_map_min": pos_acc.min().item(), "acc_map_max": pos_acc.max().item(),
-                       "pos_only_acc": res["patch"]["pos_only"]["acc"],
-                       "gain_from_position": res["patch"]["logreg_pos"]["acc"] - res["patch"]["logreg"]["acc"]}
-    fig("position_acc", PL.plot_position_map(pos_acc.reshape(g, g).cpu().numpy(), figs / "position_acc.png"))
+    Cte = cls_tok[te_idx].float().to(dev)
+    cls_gmm = models["cls_gmm"]
+    cls_gmm_lp = torch.log_softmax(cls_gmm.loglik(Cte) + cls_gmm.log_prior, -1)
+    cls_gmm_pred = cls_gmm_lp.argmax(-1)
+    _, _, _, cls_gmm_ece = A.reliability(cls_gmm_lp.exp(), y)
+    cls_gmm_acc = (cls_gmm_pred == y).float().mean().item()
+    cls_gmm_cm = A.confusion_matrix(cls_gmm_pred, y, K)
+
+    cls_logreg = models["cls_logreg"]
+    cls_logreg_ll = cls_logreg.loglik(Cte)
+    cls_logreg_acc = ((cls_logreg_ll + cls_logreg.log_prior).argmax(-1) == y).float().mean().item()
+
+    res["cls_gmm"] = {
+        "image_acc": cls_gmm_acc,
+        "ece": cls_gmm_ece,
+        "mi_bits": A.mutual_information_bits(cls_gmm_lp, y, K),
+    }
+    res["cls_logreg_image_acc"] = cls_logreg_acc
+    res["max_mi_bits"] = float(np.log2(K))
+    fig("confusion_cls_gmm", PL.plot_confusion(cls_gmm_cm, classes, figs / "confusion_cls_gmm.png",
+                                               "384-dimensional CLS token, per-class GMM"))
+
+    # The most informative patch is chosen without labels: minimum posterior entropy.
+    gmm_post = lps["gmm"].exp()
+    patch_entropy = A.patch_entropy(gmm_post)
+    info_idx = patch_entropy.argmin(1)
+    ar = torch.arange(M, device=dev)
+    rg = torch.Generator(device=dev).manual_seed(cfg["seed"])
+    random_idx = torch.randint(P, (M,), generator=rg, device=dev)
+
+    info_lp = lps["gmm"][ar, info_idx]
+    random_lp = lps["gmm"][ar, random_idx]
+
+    res["most_informative_patch"] = {
+        "criterion": "minimum patch posterior entropy (lowest entropy is most confident)",
+        "accuracy": (info_lp.argmax(-1) == y).float().mean().item(),
+        "mean_selected_entropy_bits": patch_entropy[ar, info_idx].mean().item(),
+        "ece": A.reliability(info_lp.exp(), y)[3],
+        "random_patch_accuracy": (random_lp.argmax(-1) == y).float().mean().item(),
+    }
 
     rel = {}
-    for name in GEN:
+    for name in ["gmm", "logreg"]:
         c, a, _, ece = A.reliability(lps[name].reshape(-1, K).exp(), yp)
         rel[name] = (c, a, ece)
     fig("reliability_patch", PL.plot_reliability(rel, figs / "reliability_patch.png"))
@@ -146,57 +166,12 @@ def main():
         fig(f"heatmaps_{name}", PL.plot_heatmaps(df["path"].values[te_idx[sel]], maps,
                                                  [classes[y[i]] for i in sel], figs / f"heatmaps_{name}.png"))
 
-    # ------------------------------------------------------------ 2. sequential testing
-    res["sequential"] = {}
-    curves, ns = {}, [1, 2, 4, 8, 16, 32, 64, 128, P]
-    for name in GEN:
-        ll_te, ll_va, lpri = lls[name], patch_ll(name, Zva), models[name].log_prior
-        va_order = S.order_patches(ll_va, lpri, "random", cfg["seed"])
-        alpha = S.fit_alpha(S.reorder(ll_va, va_order), lpri, yva)
-        r = {"alpha": alpha}
-        rows = {}
-        for order in ["random", "entropy"]:
-            idx = S.order_patches(ll_te, lpri, order, cfg["seed"])
-            ll_o = S.reorder(ll_te, idx)
-            for variant, a in [("naive", 1.0), ("tempered", alpha)]:
-                lp = S.cumulative_logpost(ll_o, lpri, a)
-                acc = S.accuracy_vs_n(lp, y)
-                stats = [S.stopping_stats(lp, y, t) for t in cfg["sprt_thresholds"]]
-                r[f"{order}/{variant}"] = {"acc_at_n": {n: acc[n - 1].item() for n in ns}, "stopping": stats}
-                rows[f"{order}, {variant}"] = stats
-                if variant == "naive":
-                    curves[f"{name}/{order}"] = acc.cpu().numpy()
-                if order == "random":
-                    for n in (1, 8, 64, P):
-                        _, _, _, ece = A.reliability(lp[:, n - 1].exp(), y)
-                        r[f"{order}/{variant}"].setdefault("ece_at_n", {})[n] = ece
-        res["sequential"][name] = r
-        fig(f"overconfidence_{name}", PL.plot_overconfidence(rows, figs / f"overconfidence_{name}.png"))
-    curves["CLS logreg (image)"] = np.full(P, res["cls_logreg_image_acc"])
-    fig("acc_vs_patches", PL.plot_acc_vs_n(curves, K, figs / "acc_vs_patches.png"))
-
-    # accumulated-posterior calibration for the GMM (naive vs tempered), random ordering
-    lpri = models["gmm"].log_prior
-    idx = S.order_patches(lls["gmm"], lpri, "random", cfg["seed"])
-    ll_o = S.reorder(lls["gmm"], idx)
-    rel_acc = {}
-    for variant, a in [("naive", 1.0), ("tempered", res["sequential"]["gmm"]["alpha"])]:
-        lp = S.cumulative_logpost(ll_o, lpri, a)
-        for n in (8, 64):
-            c, a_, _, ece = A.reliability(lp[:, n - 1].exp(), y)
-            rel_acc[f"{variant}, n={n}"] = (c, a_, ece)
-    fig("reliability_accumulated", PL.plot_reliability(rel_acc, figs / "reliability_accumulated.png"))
-    full = S.cumulative_logpost(ll_o, lpri)[:, -1]
-    cm_img = A.confusion_matrix(full.argmax(-1), y, K)
-    fig("confusion_image", PL.plot_confusion(cm_img, classes, figs / "confusion_image.png",
-                                             "image, all patches, per-class GMM"))
-
     # ------------------------------------------------------------ 3. mixture analysis
     sg = models["shared_gmm"]
     resp = sg.responsibilities(Zte.reshape(-1, d))
     mix = A.mixture_vs_scene(resp, yp, K)
     comp = resp.argmax(1)
-    ent = A.patch_entropy(lps["logreg"].reshape(-1, K).exp())
+    ent = patch_entropy.reshape(-1)
     C = resp.shape[1]
     comp_ent = torch.stack([ent[comp == c].mean() if (comp == c).any() else ent.new_tensor(float("nan"))
                             for c in range(C)]).cpu().numpy()
@@ -228,19 +203,21 @@ def main():
         def score_sets(Z3):
             n = Z3.shape[0]
             out = {}
-            for name in ["gmm", "qda"]:
-                m = models[name]
-                lp_marg = m.log_marginal(Z3.reshape(-1, d))
-                post = posterior(m.loglik(Z3.reshape(-1, d)), m.log_prior)
-                out[f"{name}: log p(x)"] = lp_marg
-                out[f"{name}: max posterior"] = post.max(-1).values
-            m = models["logreg"]
-            out["logreg: max posterior"] = posterior(m.loglik(Z3.reshape(-1, d)), m.log_prior).max(-1).values
-            return {k: v for k, v in out.items()}, n
+            gmm = models["gmm"]
+            Zflat = Z3.reshape(-1, d)
+            lp_marg = gmm.log_marginal(Zflat)
+            post = posterior(gmm.loglik(Zflat), gmm.log_prior)
+            out["patch_gmm: log p(x)"] = lp_marg
+            out["patch_gmm: max posterior"] = post.max(-1).values
+            logreg = models["logreg"]
+            out["patch_logreg: max posterior"] = posterior(logreg.loglik(Zflat), logreg.log_prior).max(-1).values
+            return out, n
 
         s_in, n_in = score_sets(Zte)
         s_out, n_out = score_sets(Zho)
-        res["ood"] = {"holdout": ho, "n_in_images": n_in, "n_ood_images": n_out, "patch_auroc": {}, "image_auroc": {}}
+        res["ood"] = {"holdout": ho, "n_in_images": n_in, "n_ood_images": n_out,
+                       "patch_auroc": {}, "image_auroc": {}, "cls_gmm_image_auroc": {},
+                       "cls_logreg_image_auroc": {}}
         plot_scores = {}
         for k in s_in:
             a, b = s_in[k], s_out[k]
@@ -251,6 +228,21 @@ def main():
             au = A.auroc(ai, bi)
             res["ood"]["image_auroc"][k] = au
             plot_scores[k] = (ai, bi, au)
+
+        Cho = cls_tok[ho_idx].float().to(dev)
+        cls_gmm = models["cls_gmm"]
+        cls_gmm_in_lp = cls_gmm.log_marginal(Cte)
+        cls_gmm_out_lp = cls_gmm.log_marginal(Cho)
+        cls_gmm_in_post = posterior(cls_gmm.loglik(Cte), cls_gmm.log_prior).max(-1).values
+        cls_gmm_out_post = posterior(cls_gmm.loglik(Cho), cls_gmm.log_prior).max(-1).values
+        res["ood"]["cls_gmm_image_auroc"]["log p(x)"] = A.auroc(cls_gmm_in_lp.cpu().numpy(), cls_gmm_out_lp.cpu().numpy())
+        res["ood"]["cls_gmm_image_auroc"]["max posterior"] = A.auroc(cls_gmm_in_post.cpu().numpy(), cls_gmm_out_post.cpu().numpy())
+
+        cls_logreg = models["cls_logreg"]
+        cls_lr_in = posterior(cls_logreg.loglik(Cte), cls_logreg.log_prior).max(-1).values
+        cls_lr_out = posterior(cls_logreg.loglik(Cho), cls_logreg.log_prior).max(-1).values
+        res["ood"]["cls_logreg_image_auroc"] = A.auroc(cls_lr_in.cpu().numpy(), cls_lr_out.cpu().numpy())
+
         fig("ood", PL.plot_ood(plot_scores, ho, figs / "ood.png"))
 
     # ------------------------------------------------------------ write out

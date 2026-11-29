@@ -16,20 +16,6 @@ def _save(fig, path):
     return path
 
 
-def plot_acc_vs_n(curves, K, path):
-    """curves: {label: array[P]} accuracy after n = 1..P patches."""
-    fig, ax = plt.subplots(figsize=(6, 4))
-    for name, c in curves.items():
-        ax.plot(np.arange(1, len(c) + 1), c, label=name)
-    ax.axhline(1 / K, color="gray", ls=":", label=f"chance (1/{K})")
-    ax.set_xscale("log", base=2)
-    ax.set_xlabel("number of patches")
-    ax.set_ylabel("image accuracy")
-    ax.legend(fontsize=7)
-    ax.grid(alpha=0.3)
-    return _save(fig, path)
-
-
 def plot_confusion(cm, classes, path, title=""):
     cmn = cm / cm.sum(1, keepdims=True).clip(1)
     fig, ax = plt.subplots(figsize=(7, 6))
@@ -75,24 +61,6 @@ def plot_reliability(curves, path):
     return _save(fig, path)
 
 
-def plot_overconfidence(rows, path):
-    """rows: {label: list of stopping_stats dicts (one per tau)}. Empirical vs nominal error."""
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-    nominal = [r["nominal_error"] for r in next(iter(rows.values()))]
-    axes[0].plot(nominal, nominal, "k:", label="nominal (perfect)")
-    for name, rs in rows.items():
-        axes[0].plot(nominal, [r["empirical_error"] for r in rs], "o-", label=name)
-        axes[1].plot(nominal, [r["mean_patches"] for r in rs], "o-", label=name)
-    for ax, yl in zip(axes, ["empirical error", "mean patches to stop"]):
-        ax.set_xscale("log")
-        ax.set_xlabel("nominal error (1 - tau)")
-        ax.set_ylabel(yl)
-        ax.grid(alpha=0.3)
-    axes[0].set_yscale("log")
-    axes[0].legend(fontsize=7)
-    return _save(fig, path)
-
-
 def plot_components(p_scene_given_comp, kl, usage, classes, path, top=16):
     """Heatmap of p(scene | component) for the `top` components by KL, plus the KL ranking."""
     order = np.argsort(-kl)
@@ -126,14 +94,6 @@ def plot_component_hist(p_scene_given_comp, usage, classes, path, top=6):
         ax.axis("off")
     fig.supxlabel("shared-GMM component", fontsize=8)
     fig.supylabel("p(component | scene)", fontsize=8)
-    return _save(fig, path)
-
-
-def plot_position_map(acc_map, path, title="patch accuracy by position"):
-    fig, ax = plt.subplots(figsize=(4.5, 4))
-    im = ax.imshow(acc_map, cmap="viridis")
-    ax.set_title(title, fontsize=9)
-    fig.colorbar(im, fraction=0.046)
     return _save(fig, path)
 
 

@@ -6,12 +6,14 @@ import numpy as np
 import torch
 
 from .config import ROOT
-from .models import GMM, GMMClassifier, GaussianClassifier, LogReg, PCA
+from .models import GMM, GMMClassifier, LogReg, PCA
 
 MODEL_CLASSES = {
-    "lda": GaussianClassifier, "qda": GaussianClassifier, "qda_shuffled": GaussianClassifier,
-    "gmm": GMMClassifier, "logreg": LogReg, "logreg_pos": LogReg, "pos_only": LogReg,
-    "cls_logreg": LogReg, "shared_gmm": GMM,
+    "gmm": GMMClassifier,
+    "cls_gmm": GMMClassifier,
+    "logreg": LogReg,
+    "cls_logreg": LogReg,
+    "shared_gmm": GMM,
 }
 
 
@@ -32,10 +34,6 @@ def project(patches, idx, pca, d, device, bs=256):
         n, P, D = x.shape
         out.append(pca.transform(x.reshape(-1, D), d).reshape(n, P, d))
     return torch.cat(out)
-
-
-def positions(n_images, P, device):
-    return torch.arange(P, device=device).repeat(n_images)
 
 
 def save_artifacts(path, meta, pca, models):

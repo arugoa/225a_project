@@ -1,8 +1,8 @@
 seed: 0
 backbone: facebook/dinov3-vits16-pretrain-lvd1689m
-image_size: 256            # 16x16 = 256 patches at patch size 16
+image_size: 256
 hf_dataset: ljnlonoljpiljm/places365-256px
-classes:                   # Places365 category names (mix of distinct and confusable)
+classes:
   - beach
   - forest/broadleaf
   - kitchen
@@ -26,17 +26,17 @@ batch_size: 64
 num_workers: 4
 
 # model fitting (train.py)
+# GMM settings: PCA-reduced patches and raw 384-dimensional CLS tokens
 pca_dims: [16, 24, 32, 48]
 pca_fit_samples: 300000
 gmm_components: [1, 2, 4, 8]
-gmm_covariance: diag       # diag | full
-gmm_max_samples: 40000     # patches per class used to fit each GMM
+gmm_covariance: diag       # diagonal covariance keeps the 384-dimensional CLS GMM practical
+gmm_max_samples: 40000     # subsample cap per scene for patch GMM fitting
 shared_gmm_components: 32
 logreg: {epochs: 20, lr: 0.003, wd: 0.0001, batch_size: 16384}
 reg: 0.001                 # covariance ridge (relative)
 
 # analysis (main.py)
-sprt_thresholds: [0.9, 0.95, 0.99, 0.999]
 n_heatmap_images: 6
 ood_patch_subsample: 200000
 
