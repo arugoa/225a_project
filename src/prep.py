@@ -1,12 +1,12 @@
 """Shared glue between train.py and main.py: split selection, PCA projection of patch
 features, label remapping (for the hold-out experiment), and model (de)serialisation."""
+
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from .config import ROOT
-from .models import GMM, GMMClassifier, LogReg, PCA
+from .models import GMM, PCA, GMMClassifier, LogReg
 
 MODEL_CLASSES = {
     "gmm": GMMClassifier,
@@ -30,7 +30,7 @@ def project(patches, idx, pca, d, device, bs=256):
     """PCA-project patches[idx] -> float32 [len(idx), P, d] on `device`."""
     out = []
     for i in range(0, len(idx), bs):
-        x = patches[idx[i:i + bs]].to(device)
+        x = patches[idx[i : i + bs]].to(device)
         n, P, D = x.shape
         out.append(pca.transform(x.reshape(-1, D), d).reshape(n, P, d))
     return torch.cat(out)
@@ -38,7 +38,10 @@ def project(patches, idx, pca, d, device, bs=256):
 
 def save_artifacts(path, meta, pca, models):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"meta": meta, "pca": pca.state(), "models": {k: m.state() for k, m in models.items()}}, path)
+    torch.save(
+        {"meta": meta, "pca": pca.state(), "models": {k: m.state() for k, m in models.items()}},
+        path,
+    )
 
 
 def load_artifacts(path, device):

@@ -5,8 +5,8 @@ Splits are by image, stratified per class, and deterministic given cfg['seed'].
 manifest_hash() fingerprints the manifest so main.py can verify that the trained
 models and the evaluation data come from the same split (no leakage).
 """
+
 import hashlib
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -42,40 +42,53 @@ def download(cfg):
     if missing:
         raise ValueError(f"classes not in dataset: {missing}")
     fs = HfFileSystem()
-    shards = sorted(p.split(f"datasets/{repo}/")[1] for p in fs.glob(f"datasets/{repo}/data/train-*.parquet"))
+    shards = sorted(
+        p.split(f"datasets/{repo}/")[1] for p in fs.glob(f"datasets/{repo}/data/train-*.parquet")
+    )
     per_shard = max(1, round(len(names) / len(shards)))
     labels_cache = {}
 
     def labels(si):
         if si not in labels_cache:
             with fs.open(f"datasets/{repo}/{shards[si]}") as f:
-                labels_cache[si] = pq.ParquetFile(f).read(columns=["label"]).column("label").to_numpy()
+                labels_cache[si] = (
+                    pq.ParquetFile(f).read(columns=["label"]).column("label").to_numpy()
+                )
         return labels_cache[si]
 
     for c in classes:
         if counts[c] >= n:
             continue
         (IMG_DIR / slug(c)).mkdir(parents=True, exist_ok=True)
+        skip = counts[c]
         L = names.index(c)
         guess = L // per_shard
         for si in [guess - 1, guess, guess + 1]:  # a class can straddle a shard boundary
             if not 0 <= si < len(shards) or counts[c] >= n:
                 continue
-            rows = np.where(labels(si) == L)[0][: n - counts[c]]
+            rows = np.where(labels(si) == L)[0][:n]
             if len(rows) == 0:
                 continue
             with fs.open(f"datasets/{repo}/{shards[si]}") as f:
                 pf = pq.ParquetFile(f)
-                offs = np.cumsum([0] + [pf.metadata.row_group(g).num_rows for g in range(pf.num_row_groups)])
+                offs = np.cumsum(
+                    [0] + [pf.metadata.row_group(g).num_rows for g in range(pf.num_row_groups)]
+                )
                 groups = sorted({int(np.searchsorted(offs, r, side="right") - 1) for r in rows})
                 tbl = pf.read_row_groups(groups, columns=["image", "label"])
             for ex in tbl.to_pylist():
                 if ex["label"] != L or counts[c] >= n:
                     continue
+                if skip:
+                    skip -= 1
+                    continue
                 with open(IMG_DIR / slug(c) / f"{counts[c]:04d}.jpg", "wb") as out:
                     out.write(ex["image"]["bytes"])
                 counts[c] += 1
         print(f"{c}: {counts[c]}/{n}", flush=True)
+    incomplete = {c: count for c, count in counts.items() if count < n}
+    if incomplete:
+        raise RuntimeError(f"download incomplete (expected {n} per class): {incomplete}")
     print("done:", counts)
 
 
@@ -86,8 +99,11 @@ def build_manifest(cfg):
     rows = []
     for ci, c in enumerate(cfg["classes"]):
         files = sorted((IMG_DIR / slug(c)).glob("*.jpg"))[: cfg["images_per_class"]]
-        if not files:
-            raise FileNotFoundError(f"no images for class '{c}' - run `python -m src.data` first")
+        if len(files) != cfg["images_per_class"]:
+            raise FileNotFoundError(
+                f"expected {cfg['images_per_class']} images for {c!r}, found {len(files)}; "
+                "run `python -m src.data` first"
+            )
         order = rng.permutation(len(files))
         n_tr = int(round(fr["train"] * len(files)))
         n_va = int(round(fr["val"] * len(files)))

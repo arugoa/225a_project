@@ -1,0 +1,76 @@
+{
+  "tag": "holdout_beach",
+  "K": 14,
+  "chance": 0.07142857142857142,
+  "n_test_images": 700,
+  "patch": {
+    "gmm": {
+      "acc": 0.7301394939422607,
+      "mi_bits": 1.4839133364596802,
+      "ece": 0.17339940125920944
+    },
+    "logreg": {
+      "acc": 0.8116462230682373,
+      "mi_bits": 2.9367341998834933,
+      "ece": 0.042730425659600384
+    }
+  },
+  "cls_gmm": {
+    "image_acc": 0.8714285492897034,
+    "ece": 0.1212418652006558,
+    "mi_bits": -1.493086743953339
+  },
+  "cls_logreg_image_acc": 0.8700000047683716,
+  "max_mi_bits": 3.807354922057604,
+  "most_informative_patch": {
+    "criterion": "minimum patch posterior entropy (lowest entropy is most confident)",
+    "accuracy": 0.8299999833106995,
+    "mean_selected_entropy_bits": 0.0016421886393800378,
+    "ece": 0.16983598470687866,
+    "random_patch_accuracy": 0.7314285635948181
+  },
+  "mixture": {
+    "nmi": 0.41382558665606684,
+    "ari": 0.1731022570436878,
+    "n_components": 32,
+    "spearman_kl_vs_entropy": -0.9065249266862169,
+    "lowest_kl_components": [
+      5,
+      2,
+      22,
+      3,
+      24
+    ],
+    "highest_kl_components": [
+      21,
+      6,
+      1,
+      10,
+      11
+    ],
+    "mean_entropy_bits": {
+      "low_kl": 0.6106995344161987,
+      "high_kl": 0.055456340312957764
+    }
+  },
+  "ood": {
+    "holdout": "beach",
+    "n_in_images": 700,
+    "n_ood_images": 250,
+    "patch_auroc": {
+      "patch_gmm: log p(x)": 0.7482643174525669,
+      "patch_gmm: max posterior": 0.7062604758126395,
+      "patch_logreg: max posterior": 0.8304986951119558
+    },
+    "image_auroc": {
+      "patch_gmm: log p(x)": 0.8925600000000001,
+      "patch_gmm: max posterior": 0.7528571428571428,
+      "patch_logreg: max posterior": 0.8905542857142857
+    },
+    "cls_gmm_image_auroc": {
+      "log p(x)": 0.9376114285714287,
+      "max posterior": 0.8146771428571429
+    },
+    "cls_logreg_image_auroc": 0.9021028571428571
+  }
+}

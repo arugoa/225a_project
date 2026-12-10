@@ -1,4 +1,4 @@
-"""Evaluation entry point: run the focused GMM experiments on unseen test data.
+"""Evaluation entry point: evaluate the trained probes on held-out images.
 
 Experiments:
   1. Per-class GMM classification of individual PCA-reduced patches.
@@ -12,6 +12,7 @@ Usage:
   python main.py                        # evaluate models/full
   python main.py --holdout beach        # evaluate models/holdout_beach
 """
+
 import argparse
 import json
 
@@ -93,7 +94,7 @@ def main():
     def fig(name, path):
         figlist.append((name, path))
 
-    # ------------------------------------------------------------ 1. patch-level results
+    # patch-level results
     lls, lps = {}, {}
     res["patch"] = {}
     for name in ["gmm", "logreg"]:
@@ -127,8 +128,15 @@ def main():
     }
     res["cls_logreg_image_acc"] = cls_logreg_acc
     res["max_mi_bits"] = float(np.log2(K))
-    fig("confusion_cls_gmm", PL.plot_confusion(cls_gmm_cm, classes, figs / "confusion_cls_gmm.png",
-                                               "384-dimensional CLS token, per-class GMM"))
+    fig(
+        "confusion_cls_gmm",
+        PL.plot_confusion(
+            cls_gmm_cm,
+            classes,
+            figs / "confusion_cls_gmm.png",
+            "384-dimensional CLS token, per-class GMM",
+        ),
+    )
 
     # The most informative patch is chosen without labels: minimum posterior entropy.
     gmm_post = lps["gmm"].exp()
@@ -155,45 +163,89 @@ def main():
         rel[name] = (c, a, ece)
     fig("reliability_patch", PL.plot_reliability(rel, figs / "reliability_patch.png"))
     cm_patch = A.confusion_matrix(lps["gmm"].reshape(-1, K).argmax(-1), yp, K)
-    fig("confusion_patch", PL.plot_confusion(cm_patch, classes, figs / "confusion_patch.png",
-                                             "single patch, per-class GMM"))
+    fig(
+        "confusion_patch",
+        PL.plot_confusion(
+            cm_patch, classes, figs / "confusion_patch.png", "single patch, per-class GMM"
+        ),
+    )
 
     # per-patch posterior heatmaps for a few test images
-    sel = [(y == c).nonzero()[0].item() for c in np.linspace(0, K - 1, cfg["n_heatmap_images"]).round().astype(int)]
+    sel = [
+        (y == c).nonzero()[0].item()
+        for c in np.linspace(0, K - 1, cfg["n_heatmap_images"]).round().astype(int)
+    ]
     for name in ["logreg", "gmm"]:
         post = lps[name].exp()
         maps = [post[i, :, y[i]].reshape(g, g).cpu().numpy() for i in sel]
-        fig(f"heatmaps_{name}", PL.plot_heatmaps(df["path"].values[te_idx[sel]], maps,
-                                                 [classes[y[i]] for i in sel], figs / f"heatmaps_{name}.png"))
+        fig(
+            f"heatmaps_{name}",
+            PL.plot_heatmaps(
+                df["path"].values[te_idx[sel]],
+                maps,
+                [classes[y[i]] for i in sel],
+                figs / f"heatmaps_{name}.png",
+            ),
+        )
 
-    # ------------------------------------------------------------ 3. mixture analysis
+    # mixture analysis
     sg = models["shared_gmm"]
     resp = sg.responsibilities(Zte.reshape(-1, d))
     mix = A.mixture_vs_scene(resp, yp, K)
     comp = resp.argmax(1)
     ent = patch_entropy.reshape(-1)
     C = resp.shape[1]
-    comp_ent = torch.stack([ent[comp == c].mean() if (comp == c).any() else ent.new_tensor(float("nan"))
-                            for c in range(C)]).cpu().numpy()
+    comp_ent = (
+        torch.stack(
+            [
+                ent[comp == c].mean() if (comp == c).any() else ent.new_tensor(float("nan"))
+                for c in range(C)
+            ]
+        )
+        .cpu()
+        .numpy()
+    )
     ok = ~np.isnan(comp_ent)
     rho = spearmanr(mix["kl"][ok], comp_ent[ok]).correlation
     order_kl = np.argsort(mix["kl"])
-    res["mixture"] = {"nmi": mix["nmi"], "ari": mix["ari"], "n_components": C,
-                      "spearman_kl_vs_entropy": float(rho),
-                      "lowest_kl_components": order_kl[:5].tolist(), "highest_kl_components": order_kl[-5:].tolist(),
-                      "mean_entropy_bits": {"low_kl": float(np.nanmean(comp_ent[order_kl[:5]])),
-                                            "high_kl": float(np.nanmean(comp_ent[order_kl[-5:]]))}}
-    fig("components", PL.plot_components(mix["p_scene_given_comp"], mix["kl"], mix["usage"], classes,
-                                         figs / "components.png"))
-    fig("component_hist", PL.plot_component_hist(mix["p_scene_given_comp"], mix["usage"], classes,
-                                                 figs / "component_hist.png"))
+    res["mixture"] = {
+        "nmi": mix["nmi"],
+        "ari": mix["ari"],
+        "n_components": C,
+        "spearman_kl_vs_entropy": float(rho),
+        "lowest_kl_components": order_kl[:5].tolist(),
+        "highest_kl_components": order_kl[-5:].tolist(),
+        "mean_entropy_bits": {
+            "low_kl": float(np.nanmean(comp_ent[order_kl[:5]])),
+            "high_kl": float(np.nanmean(comp_ent[order_kl[-5:]])),
+        },
+    }
+    fig(
+        "components",
+        PL.plot_components(
+            mix["p_scene_given_comp"], mix["kl"], mix["usage"], classes, figs / "components.png"
+        ),
+    )
+    fig(
+        "component_hist",
+        PL.plot_component_hist(
+            mix["p_scene_given_comp"], mix["usage"], classes, figs / "component_hist.png"
+        ),
+    )
     lowmask = torch.isin(comp, torch.as_tensor(order_kl[:5], device=dev))
     highmask = torch.isin(comp, torch.as_tensor(order_kl[-5:], device=dev))
-    fig("entropy_hist", PL.plot_entropy_hist(
-        {"reusable parts (lowest-KL comps)": ent[lowmask].cpu().numpy(),
-         "scene-specific (highest-KL comps)": ent[highmask].cpu().numpy()}, figs / "entropy_hist.png"))
+    fig(
+        "entropy_hist",
+        PL.plot_entropy_hist(
+            {
+                "reusable parts (lowest-KL comps)": ent[lowmask].cpu().numpy(),
+                "scene-specific (highest-KL comps)": ent[highmask].cpu().numpy(),
+            },
+            figs / "entropy_hist.png",
+        ),
+    )
 
-    # ------------------------------------------------------------ 4. OOD with held-out class
+    # OOD with held-out class
     if meta["holdout"] is not None:
         ho = meta["holdout"]
         ho_idx = np.where(df["cls"].values == ho)[0]
@@ -210,21 +262,32 @@ def main():
             out["patch_gmm: log p(x)"] = lp_marg
             out["patch_gmm: max posterior"] = post.max(-1).values
             logreg = models["logreg"]
-            out["patch_logreg: max posterior"] = posterior(logreg.loglik(Zflat), logreg.log_prior).max(-1).values
+            out["patch_logreg: max posterior"] = (
+                posterior(logreg.loglik(Zflat), logreg.log_prior).max(-1).values
+            )
             return out, n
 
         s_in, n_in = score_sets(Zte)
         s_out, n_out = score_sets(Zho)
-        res["ood"] = {"holdout": ho, "n_in_images": n_in, "n_ood_images": n_out,
-                       "patch_auroc": {}, "image_auroc": {}, "cls_gmm_image_auroc": {},
-                       "cls_logreg_image_auroc": {}}
+        res["ood"] = {
+            "holdout": ho,
+            "n_in_images": n_in,
+            "n_ood_images": n_out,
+            "patch_auroc": {},
+            "image_auroc": {},
+            "cls_gmm_image_auroc": {},
+            "cls_logreg_image_auroc": {},
+        }
         plot_scores = {}
         for k in s_in:
             a, b = s_in[k], s_out[k]
             ia = torch.randperm(len(a), generator=rng)[: cfg["ood_patch_subsample"]].to(dev)
             ib = torch.randperm(len(b), generator=rng)[: cfg["ood_patch_subsample"]].to(dev)
             res["ood"]["patch_auroc"][k] = A.auroc(a[ia].cpu().numpy(), b[ib].cpu().numpy())
-            ai, bi = a.reshape(n_in, P).mean(1).cpu().numpy(), b.reshape(n_out, P).mean(1).cpu().numpy()
+            ai, bi = (
+                a.reshape(n_in, P).mean(1).cpu().numpy(),
+                b.reshape(n_out, P).mean(1).cpu().numpy(),
+            )
             au = A.auroc(ai, bi)
             res["ood"]["image_auroc"][k] = au
             plot_scores[k] = (ai, bi, au)
@@ -235,17 +298,23 @@ def main():
         cls_gmm_out_lp = cls_gmm.log_marginal(Cho)
         cls_gmm_in_post = posterior(cls_gmm.loglik(Cte), cls_gmm.log_prior).max(-1).values
         cls_gmm_out_post = posterior(cls_gmm.loglik(Cho), cls_gmm.log_prior).max(-1).values
-        res["ood"]["cls_gmm_image_auroc"]["log p(x)"] = A.auroc(cls_gmm_in_lp.cpu().numpy(), cls_gmm_out_lp.cpu().numpy())
-        res["ood"]["cls_gmm_image_auroc"]["max posterior"] = A.auroc(cls_gmm_in_post.cpu().numpy(), cls_gmm_out_post.cpu().numpy())
+        res["ood"]["cls_gmm_image_auroc"]["log p(x)"] = A.auroc(
+            cls_gmm_in_lp.cpu().numpy(), cls_gmm_out_lp.cpu().numpy()
+        )
+        res["ood"]["cls_gmm_image_auroc"]["max posterior"] = A.auroc(
+            cls_gmm_in_post.cpu().numpy(), cls_gmm_out_post.cpu().numpy()
+        )
 
         cls_logreg = models["cls_logreg"]
         cls_lr_in = posterior(cls_logreg.loglik(Cte), cls_logreg.log_prior).max(-1).values
         cls_lr_out = posterior(cls_logreg.loglik(Cho), cls_logreg.log_prior).max(-1).values
-        res["ood"]["cls_logreg_image_auroc"] = A.auroc(cls_lr_in.cpu().numpy(), cls_lr_out.cpu().numpy())
+        res["ood"]["cls_logreg_image_auroc"] = A.auroc(
+            cls_lr_in.cpu().numpy(), cls_lr_out.cpu().numpy()
+        )
 
         fig("ood", PL.plot_ood(plot_scores, ho, figs / "ood.png"))
 
-    # ------------------------------------------------------------ write out
+    # write out
     with open(out / "metrics.json", "w") as f:
         json.dump(to_py(res), f, indent=2)
     tracking.log(dict(flatten(to_py(res))))

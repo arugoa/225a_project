@@ -13,6 +13,7 @@ Usage:
   python train.py                       # all classes -> models/full/
   python train.py --holdout beach       # train without beach for OOD evaluation
 """
+
 import argparse
 
 import torch
@@ -21,7 +22,7 @@ from src import tracking
 from src.config import get_device, load_config, run_tag, set_seed
 from src.data import load_manifest, manifest_hash
 from src.features import load_features
-from src.models import GMM, GMMClassifier, LogReg, accuracy
+from src.models import GMM, PCA, GMMClassifier, LogReg, accuracy
 from src.prep import project, save_artifacts, select
 
 
@@ -50,12 +51,10 @@ def main():
     ytr_img, yva_img = ytr_img.to(dev), yva_img.to(dev)
     print(f"{tag}: K={K} classes, {len(tr_idx)} train / {len(va_idx)} val images, {P} patches each")
 
-    # ---- PCA: choose dimension by held-out probabilistic-PCA likelihood
+    # PCA: choose dimension by held-out probabilistic-PCA likelihood
     g = torch.Generator().manual_seed(cfg["seed"])
     flat = patches[tr_idx].reshape(-1, patches.shape[-1])
     sub = torch.randperm(len(flat), generator=g)[: cfg["pca_fit_samples"]]
-    from src.models import PCA
-
     pca = PCA().fit(flat[sub].to(dev))
     del flat
 
@@ -76,30 +75,51 @@ def main():
     Ztr = project(patches, tr_idx, pca, d, dev).reshape(-1, d)
     Zva = project(patches, va_idx, pca, d, dev).reshape(-1, d)
 
-    # ---- fit models
+    # fit models
     models = {}
     print("fitting per-class patch GMMs ...")
-    models["gmm"] = GMMClassifier().fit(Ztr, Ytr_p, K, cfg["gmm_components"], cfg["gmm_covariance"],
-                                        cfg["reg"], cfg["gmm_max_samples"], cfg["seed"])
+    models["gmm"] = GMMClassifier().fit(
+        Ztr,
+        Ytr_p,
+        K,
+        cfg["gmm_components"],
+        cfg["gmm_covariance"],
+        cfg["reg"],
+        cfg["gmm_max_samples"],
+        cfg["seed"],
+    )
     print("patch GMM components per class:", dict(zip(classes, models["gmm"].chosen)))
 
     lr = cfg["logreg"]
-    kw = dict(epochs=lr["epochs"], lr=lr["lr"], wd=lr["wd"], batch_size=lr["batch_size"], seed=cfg["seed"])
+    kw = dict(
+        epochs=lr["epochs"], lr=lr["lr"], wd=lr["wd"], batch_size=lr["batch_size"], seed=cfg["seed"]
+    )
     models["logreg"] = LogReg(K, **kw).fit(Ztr, Ytr_p, val=(Zva, Yva_p))
 
     Ctr, Cva = cls_tok[tr_idx].float().to(dev), cls_tok[va_idx].float().to(dev)
     print("fitting per-class 384-dimensional CLS GMMs ...")
-    models["cls_gmm"] = GMMClassifier().fit(Ctr, ytr_img, K, cfg["gmm_components"], cfg["gmm_covariance"],
-                                             cfg["reg"], cfg["gmm_max_samples"], cfg["seed"])
+    models["cls_gmm"] = GMMClassifier().fit(
+        Ctr,
+        ytr_img,
+        K,
+        cfg["gmm_components"],
+        cfg["gmm_covariance"],
+        cfg["reg"],
+        cfg["gmm_max_samples"],
+        cfg["seed"],
+    )
     print("CLS GMM components per class:", dict(zip(classes, models["cls_gmm"].chosen)))
-    models["cls_logreg"] = LogReg(K, epochs=300, lr=1e-2, wd=1e-3, batch_size=len(Ctr), seed=cfg["seed"]).fit(
-        Ctr, ytr_img, val=(Cva, yva_img))
+    models["cls_logreg"] = LogReg(
+        K, epochs=300, lr=1e-2, wd=1e-3, batch_size=len(Ctr), seed=cfg["seed"]
+    ).fit(Ctr, ytr_img, val=(Cva, yva_img))
 
     print("fitting shared GMM ...")
     sub = torch.randperm(len(Ztr), generator=g)[:200000].to(dev)
-    models["shared_gmm"] = GMM(cfg["shared_gmm_components"], "diag", cfg["reg"], seed=cfg["seed"]).fit(Ztr[sub])
+    models["shared_gmm"] = GMM(
+        cfg["shared_gmm_components"], "diag", cfg["reg"], seed=cfg["seed"]
+    ).fit(Ztr[sub])
 
-    # ---- validation report
+    # validation report
     metrics = {"pca_dim": d}
     for name in ["gmm", "logreg"]:
         m = models[name]
@@ -112,8 +132,15 @@ def main():
     metrics["chance"] = 1 / K
     tracking.log(metrics)
 
-    meta = {"cfg": cfg, "tag": tag, "holdout": args.holdout, "classes": classes, "d": d,
-            "manifest_hash": manifest_hash(df), "val_metrics": metrics}
+    meta = {
+        "cfg": cfg,
+        "tag": tag,
+        "holdout": args.holdout,
+        "classes": classes,
+        "d": d,
+        "manifest_hash": manifest_hash(df),
+        "val_metrics": metrics,
+    }
     save_artifacts(f"models/{tag}/model.pt", meta, pca, models)
     print(f"saved models/{tag}/model.pt")
     tracking.finish()

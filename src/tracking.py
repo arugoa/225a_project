@@ -1,10 +1,10 @@
-"""Thin wrapper over the experiment tracker (Weights & Biases / CoreWeave Forge) so no
-other module imports it directly.
+"""Optional Weights & Biases tracking with a local JSONL log.
 
 API: init(cfg, name, out_dir), log(dict, step=None), log_figure(name, path), finish().
 If wandb is missing, disabled, or fails to start, everything falls back to printing and
 appending to <out_dir>/log.jsonl, so runs never depend on the tracker.
 """
+
 import json
 from pathlib import Path
 

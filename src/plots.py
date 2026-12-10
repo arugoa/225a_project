@@ -1,4 +1,5 @@
 """All figures. Every function takes plain numpy data and saves a PNG to `path`."""
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -38,13 +39,28 @@ def plot_heatmaps(rel_paths, maps, titles, path, size=256):
         axes[0, i].imshow(img)
         axes[0, i].set_title(titles[i], fontsize=7)
         axes[1, i].imshow(img)
-        axes[1, i].imshow(np.kron(maps[i], np.ones((size // maps[i].shape[0],) * 2)),
-                          cmap="inferno", alpha=0.65, vmin=0, vmax=1)
+        axes[1, i].imshow(
+            np.kron(maps[i], np.ones((size // maps[i].shape[0],) * 2)),
+            cmap="inferno",
+            alpha=0.65,
+            vmin=0,
+            vmax=1,
+        )
         for a in axes[:, i]:
             a.axis("off")
-    axes[0, 0].text(-0.05, 0.5, "image", transform=axes[0, 0].transAxes, rotation=90, va="center", ha="right")
-    axes[1, 0].text(-0.05, 0.5, "p(true scene | patch)", transform=axes[1, 0].transAxes, rotation=90,
-                    va="center", ha="right", fontsize=7)
+    axes[0, 0].text(
+        -0.05, 0.5, "image", transform=axes[0, 0].transAxes, rotation=90, va="center", ha="right"
+    )
+    axes[1, 0].text(
+        -0.05,
+        0.5,
+        "p(true scene | patch)",
+        transform=axes[1, 0].transAxes,
+        rotation=90,
+        va="center",
+        ha="right",
+        fontsize=7,
+    )
     return _save(fig, path)
 
 
@@ -116,7 +132,9 @@ def plot_ood(scores, holdout, path):
         lo, hi = np.percentile(np.concatenate([si, so]), [1, 99])
         bins = np.linspace(lo, hi, 40)
         ax.hist(np.clip(si, lo, hi), bins=bins, alpha=0.5, density=True, label="known scenes")
-        ax.hist(np.clip(so, lo, hi), bins=bins, alpha=0.5, density=True, label=f"held-out: {holdout}")
+        ax.hist(
+            np.clip(so, lo, hi), bins=bins, alpha=0.5, density=True, label=f"held-out: {holdout}"
+        )
         ax.set_title(f"{name}  AUROC {au:.3f}", fontsize=8)
         ax.legend(fontsize=6)
     return _save(fig, path)

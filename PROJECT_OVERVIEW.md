@@ -27,6 +27,9 @@ Images are resized to 256×256. DINOv3 ViT-S/16 returns one CLS token, 4 registe
 a 16×16 grid of patch tokens. Register tokens are discarded. Features are cached in
 `features/`, keyed by the manifest, model name and image size.
 
+Patch tokens are contextualized by full-image attention. Their performance does not measure
+what can be inferred from an independently encoded 16×16 crop.
+
 ## Models
 
 **PCA** is fit on 300,000 training patches. The dimension (16, 24, 32 or 48) is the one with
@@ -77,3 +80,5 @@ classes. It holds for any classifier but can be negative when probabilities are 
   grid's upper limit rather than a clear optimum. The same applies to the 8-component patch GMMs.
 - Specificity (KL) and entropy both measure how strongly patches point to particular scenes,
   so their strong correlation is expected.
+
+See the [report](results/report/report.pdf) and [README references](README.md#references) for sources and interpretations.

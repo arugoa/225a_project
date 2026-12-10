@@ -1,6 +1,6 @@
-"""Probabilistic models used by the GMM-focused project.
+"""Gaussian mixtures, PCA, and logistic regression for frozen visual features.
 
-The active generative models are:
+Generative models:
 - `GMMClassifier`: one Gaussian-mixture density per scene, for PCA-reduced patches or raw CLS tokens;
 - `GMM`: the unlabeled shared mixture used for patch-mixture analysis.
 
@@ -20,7 +20,7 @@ LOG2PI = math.log(2 * math.pi)
 
 
 def batched(fn, Z, bs=131072):
-    return torch.cat([fn(Z[i:i + bs]) for i in range(0, len(Z), bs)])
+    return torch.cat([fn(Z[i : i + bs]) for i in range(0, len(Z), bs)])
 
 
 class Saveable:
@@ -40,7 +40,7 @@ def class_log_prior(y, K):
     return torch.log(counts / counts.sum())
 
 
-# --------------------------------------------------------------------------- PCA
+# PCA
 class PCA(Saveable):
     """PCA with the full eigendecomposition kept so any d <= D can be used."""
 
@@ -70,12 +70,19 @@ class PCA(Saveable):
         return (-0.5 * (const + sig + res)).mean().item()
 
 
-# ------------------------------------------------------------------------------ GMM
+# GMM
 class GMM(Saveable):
     """Gaussian mixture fit by EM (k-means init), diagonal or full covariance."""
 
     def __init__(self, k, cov="diag", reg=1e-3, iters=100, tol=1e-4, seed=0):
-        self.k, self.cov_type, self.reg, self.iters, self.tol, self.seed = k, cov, reg, iters, tol, seed
+        self.k, self.cov_type, self.reg, self.iters, self.tol, self.seed = (
+            k,
+            cov,
+            reg,
+            iters,
+            tol,
+            seed,
+        )
 
     def fit(self, X):
         n, d = X.shape
@@ -110,13 +117,13 @@ class GMM(Saveable):
         self.mu = resp.T @ X / Nk[:, None]
         if self.cov_type == "diag":
             ex2 = resp.T @ (X * X) / Nk[:, None]
-            self.var = (ex2 - self.mu ** 2).clamp_min(0) + self.reg_abs
+            self.var = (ex2 - self.mu**2).clamp_min(0) + self.reg_abs
         else:
             eye = torch.eye(d, device=X.device)
             covs = []
             for j in range(self.k):
                 diff = X - self.mu[j]
-                covs.append((resp[:, j:j + 1] * diff).T @ diff / Nk[j] + self.reg_abs * eye)
+                covs.append((resp[:, j : j + 1] * diff).T @ diff / Nk[j] + self.reg_abs * eye)
             self.L = torch.linalg.cholesky(torch.stack(covs))
 
     def _log_comp(self, X):
@@ -124,13 +131,13 @@ class GMM(Saveable):
         d = X.shape[1]
         if self.cov_type == "diag":
             inv = 1.0 / self.var
-            maha = (X * X) @ inv.T - 2 * X @ (self.mu * inv).T + (self.mu ** 2 * inv).sum(1)
+            maha = (X * X) @ inv.T - 2 * X @ (self.mu * inv).T + (self.mu**2 * inv).sum(1)
             logdet = torch.log(self.var).sum(1)
         else:
             cols = []
             for j in range(self.k):
                 s = torch.linalg.solve_triangular(self.L[j], (X - self.mu[j]).T, upper=False)
-                cols.append((s ** 2).sum(0))
+                cols.append((s**2).sum(0))
             maha = torch.stack(cols, 1)
             logdet = 2 * torch.log(self.L.diagonal(dim1=1, dim2=2)).sum(1)
         return self.logw - 0.5 * (maha + logdet + d * LOG2PI)
@@ -176,8 +183,12 @@ class GMMClassifier:
         return torch.logsumexp(self.loglik(Z) + self.log_prior, 1)
 
     def state(self):
-        return {"gmms": [g.state() for g in self.gmms], "log_prior": self.log_prior.cpu(),
-                "chosen": self.chosen, "K": self.K}
+        return {
+            "gmms": [g.state() for g in self.gmms],
+            "log_prior": self.log_prior.cpu(),
+            "chosen": self.chosen,
+            "K": self.K,
+        }
 
     @classmethod
     def from_state(cls, st, device):
@@ -187,7 +198,7 @@ class GMMClassifier:
         return o
 
 
-# ------------------------------------------------------------- logistic regression
+# logistic regression
 class LogReg(Saveable):
     """Softmax regression baseline for PCA-reduced patches or raw CLS tokens.
     loglik = log-softmax(logit) - log_prior, valid as a likelihood up to a class-independent constant.
@@ -213,8 +224,8 @@ class LogReg(Saveable):
         for _ in range(self.epochs):
             perm = torch.randperm(len(Z), generator=g, device=dev)
             for i in range(0, len(Z), self.batch_size):
-                idx = perm[i:i + self.batch_size]
-                loss = F.cross_entropy(self._logits(Z[idx]), y[idx]) + self.wd * (self.W ** 2).sum()
+                idx = perm[i : i + self.batch_size]
+                loss = F.cross_entropy(self._logits(Z[idx]), y[idx]) + self.wd * (self.W**2).sum()
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
@@ -233,8 +244,9 @@ class LogReg(Saveable):
 
     @torch.no_grad()
     def loglik(self, Z):
-        lp = torch.cat([F.log_softmax(self._logits(Z[i:i + 131072]), 1)
-                        for i in range(0, len(Z), 131072)])
+        lp = torch.cat(
+            [F.log_softmax(self._logits(Z[i : i + 131072]), 1) for i in range(0, len(Z), 131072)]
+        )
         return lp - self.log_prior
 
 

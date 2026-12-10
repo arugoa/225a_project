@@ -6,8 +6,10 @@ Images are resized to cfg['image_size'] (256 -> 16x16 = 256 patches). The cache 
 - `cls`: one raw 384-dimensional CLS token per image, used directly by the CLS GMM;
 - `grid`: spatial grid size, used for reporting and patch heatmaps.
 
-Features are cached in features/<key>.pt (fp16) and aligned with the manifest row order.
+Features are cached in features/<key>.pt and aligned with the manifest row order.
+Extraction uses fp16 on CUDA and fp32 on CPU.
 """
+
 import hashlib
 
 import torch
@@ -33,7 +35,9 @@ class _Images(Dataset):
 
 
 def cache_path(cfg, df):
-    key = hashlib.sha1(f"{manifest_hash(df)}|{cfg['backbone']}|{cfg['image_size']}".encode()).hexdigest()[:12]
+    key = hashlib.sha1(
+        f"{manifest_hash(df)}|{cfg['backbone']}|{cfg['image_size']}".encode()
+    ).hexdigest()[:12]
     return FEAT_DIR / f"{key}.pt"
 
 
@@ -42,21 +46,28 @@ def extract(cfg, df, device):
     from transformers import AutoImageProcessor, AutoModel
 
     proc = AutoImageProcessor.from_pretrained(cfg["backbone"])
-    model = AutoModel.from_pretrained(cfg["backbone"], dtype=torch.float16).to(device).eval()
+    dtype = torch.float16 if device.type == "cuda" else torch.float32
+    model = AutoModel.from_pretrained(cfg["backbone"], dtype=dtype).to(device).eval()
     n_reg = getattr(model.config, "num_register_tokens", 0)
     S = cfg["image_size"]
-    tf = T.Compose([
-        T.Resize((S, S), interpolation=T.InterpolationMode.BICUBIC),
-        T.ToTensor(),
-        T.Normalize(proc.image_mean, proc.image_std),
-    ])
-    loader = DataLoader(_Images(df["path"].tolist(), tf), batch_size=cfg["batch_size"],
-                        num_workers=cfg["num_workers"], shuffle=False)
+    tf = T.Compose(
+        [
+            T.Resize((S, S), interpolation=T.InterpolationMode.BICUBIC),
+            T.ToTensor(),
+            T.Normalize(proc.image_mean, proc.image_std),
+        ]
+    )
+    loader = DataLoader(
+        _Images(df["path"].tolist(), tf),
+        batch_size=cfg["batch_size"],
+        num_workers=cfg["num_workers"],
+        shuffle=False,
+    )
     patches, cls = [], []
     for i, x in enumerate(loader):
-        h = model(pixel_values=x.to(device, torch.float16)).last_hidden_state
+        h = model(pixel_values=x.to(device, dtype)).last_hidden_state
         cls.append(h[:, 0].cpu())
-        patches.append(h[:, 1 + n_reg:].cpu())  # drop CLS + register tokens
+        patches.append(h[:, 1 + n_reg :].cpu())  # drop CLS + register tokens
         if i % 10 == 0:
             print(f"extract batch {i + 1}/{len(loader)}", flush=True)
     patches, cls = torch.cat(patches), torch.cat(cls)
@@ -66,10 +77,10 @@ def extract(cfg, df, device):
 
 
 def load_features(cfg, df, device):
-    """Return {'patches': [N,P,384] fp16, 'cls': [N,384] fp16, 'grid': int}; extracts if not cached."""
+    """Load cached patch/CLS tensors and grid size, or extract features if absent."""
     path = cache_path(cfg, df)
     if path.exists():
-        return torch.load(path)
+        return torch.load(path, map_location="cpu", weights_only=True)
     FEAT_DIR.mkdir(exist_ok=True)
     feats = extract(cfg, df, device)
     torch.save(feats, path)

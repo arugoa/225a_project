@@ -3,11 +3,16 @@ alignment (NMI, ARI, KL ranking), OOD scoring, per-patch informativeness.
 
 All functions take torch tensors (any device) and return plain Python / numpy results.
 """
+
 import math
 
 import numpy as np
 import torch
-from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score, roc_auc_score
+from sklearn.metrics import (
+    adjusted_rand_score,
+    normalized_mutual_info_score,
+    roc_auc_score,
+)
 
 
 def mutual_information_bits(logpost, y, K):
@@ -45,7 +50,9 @@ def mixture_vs_scene(resp, y, K, max_n=300000, seed=0):
     Returns NMI, ARI, per-component class distribution, KL(p(scene|comp) || p(scene)), comp usage."""
     n, C = resp.shape
     if n > max_n:
-        sel = torch.randperm(n, generator=torch.Generator().manual_seed(seed))[:max_n].to(resp.device)
+        sel = torch.randperm(n, generator=torch.Generator().manual_seed(seed))[:max_n].to(
+            resp.device
+        )
         resp, y = resp[sel], y[sel]
     comp = resp.argmax(1)
     nmi = normalized_mutual_info_score(y.cpu().numpy(), comp.cpu().numpy())
@@ -57,12 +64,18 @@ def mixture_vs_scene(resp, y, K, max_n=300000, seed=0):
     p0 = counts.sum(0) / counts.sum()  # overall p(scene)
     kl = (p_cls * (torch.log(p_cls + 1e-12) - torch.log(p0 + 1e-12))).sum(1)
     kl[usage == 0] = 0
-    return {"nmi": nmi, "ari": ari, "p_scene_given_comp": p_cls.cpu().numpy(),
-            "kl": kl.cpu().numpy(), "usage": (usage / usage.sum()).cpu().numpy(), "assign": comp}
+    return {
+        "nmi": nmi,
+        "ari": ari,
+        "p_scene_given_comp": p_cls.cpu().numpy(),
+        "kl": kl.cpu().numpy(),
+        "usage": (usage / usage.sum()).cpu().numpy(),
+        "assign": comp,
+    }
 
 
 def patch_entropy(post):
-    """Posterior entropy in bits per patch: low = informative, high = ambiguous."""
+    """Posterior entropy in bits per patch: low = confident, high = ambiguous."""
     return -(post * torch.log2(post + 1e-12)).sum(-1)
 
 

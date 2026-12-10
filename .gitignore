@@ -14,3 +14,22 @@ results/*
 wandb/
 *.pt
 *.npy
+
+.venv/
+.ruff_cache/
+# Keep the report and the metric snapshots needed to inspect the published results.
+!results/report/
+results/report/*
+!results/report/report.tex
+!results/report/report.pdf
+!results/report/make_figures.py
+!results/report/build.sh
+!results/report/figures/
+results/report/figures/*
+!results/report/figures/*.pdf
+!results/full/
+results/full/*
+!results/full/metrics.json
+!results/holdout_beach/
+results/holdout_beach/*
+!results/holdout_beach/metrics.json
