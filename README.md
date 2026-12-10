@@ -59,6 +59,17 @@ Request access with your Hugging Face account, accept the model terms, then auth
 hf auth login
 ```
 
+## Reproduce in a notebook
+
+Open [notebooks/reproduce_report.ipynb](notebooks/reproduce_report.ipynb), or
+[open it in Colab](https://colab.research.google.com/github/arugoa/225a_project/blob/main/notebooks/reproduce_report.ipynb).
+Select a GPU runtime and run the cells in order. The notebook clones the repository when
+needed, creates an isolated Python 3.10 environment, installs dependencies, requests gated-model
+credentials, downloads data, trains and evaluates both experiments, compares results with the
+reference metrics, regenerates figures, and compiles the four-page PDF. It also saves a ZIP
+bundle with the results and environment information. Existing feature caches are reused;
+both training runs execute again. The notebook kernel itself needs only Python and IPython.
+
 ## Reproduce the experiments
 
 Run these in order to download the images, extract frozen features, fit every probe, and

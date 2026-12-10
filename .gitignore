@@ -16,6 +16,7 @@ wandb/
 *.npy
 
 .venv/
+.venv-reproduce/
 .ruff_cache/
 # Keep the report and the metric snapshots needed to inspect the published results.
 !results/report/
