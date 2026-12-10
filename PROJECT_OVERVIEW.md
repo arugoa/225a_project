@@ -62,7 +62,9 @@ ignoring labels.
 | OOD detection | Known: test images of the training classes. Unknown: all images of the held-out class. Patch scores are averaged per image | AUROC of `log p(x)` and of maximum posterior |
 
 The mutual information bound is `log₂ K − cross-entropy` (in bits), which assumes balanced
-classes. It holds for any classifier but can be negative when probabilities are overconfident.
+classes. The population quantity is a lower bound for any classifier; held-out cross-entropy
+estimates it from finite test data. The estimate can be negative when probabilities
+assign too little mass to true labels.
 
 ## Preventing leakage
 
@@ -79,6 +81,6 @@ classes. It holds for any classifier but can be negative when probabilities are 
 - The PCA likelihood rose with every step of the grid, so the chosen dimension reflects the
   grid's upper limit rather than a clear optimum. The same applies to the 8-component patch GMMs.
 - Specificity (KL) and entropy both measure how strongly patches point to particular scenes,
-  so their strong correlation is expected.
+  so their strong correlation is partly expected.
 
 See the [report](results/report/report.pdf) and [README references](README.md#references) for sources and interpretations.

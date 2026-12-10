@@ -63,7 +63,7 @@ def download(cfg):
         skip = counts[c]
         L = names.index(c)
         guess = L // per_shard
-        for si in [guess - 1, guess, guess + 1]:  # a class can straddle a shard boundary
+        for si in range(guess - 2, guess + 3):  # estimate drifts for high labels; classes can straddle shards
             if not 0 <= si < len(shards) or counts[c] >= n:
                 continue
             rows = np.where(labels(si) == L)[0][:n]

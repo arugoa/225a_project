@@ -144,7 +144,7 @@ def main():
         ),
     )
 
-    # The most informative patch is chosen without labels: minimum posterior entropy.
+    # Select the lowest-entropy patch without using test labels.
     gmm_post = lps["gmm"].exp()
     patch_entropy = A.patch_entropy(gmm_post)
     info_idx = patch_entropy.argmin(1)
@@ -243,7 +243,7 @@ def main():
         "entropy_hist",
         PL.plot_entropy_hist(
             {
-                "reusable parts (lowest-KL comps)": ent[lowmask].cpu().numpy(),
+                "shared components (lowest KL)": ent[lowmask].cpu().numpy(),
                 "scene-specific (highest-KL comps)": ent[highmask].cpu().numpy(),
             },
             figs / "entropy_hist.png",

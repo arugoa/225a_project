@@ -34,7 +34,9 @@ See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for method details.
 
 The reference environment is Python 3.10 on Linux with an 8 GB RTX 3070 Ti. A CUDA GPU
 is strongly recommended; CPU execution is supported but substantially slower. Dependencies
-are pinned in `requirements.txt`. Commands below use `python3` and run from the repository root.
+are pinned in `requirements.txt`. The experiments used PyYAML 5.4.1; setup pins 6.0.3
+to avoid its source-build failure on a fresh Python 3.10 environment. Commands below
+use `python3` and run from the repository root.
 
 ```bash
 git clone https://github.com/arugoa/225a_project.git
@@ -42,13 +44,19 @@ cd 225a_project
 python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip setuptools wheel
+```
+
+For the CUDA 12.6 environment, install the matching GPU wheels first, then the remaining dependencies:
+
+```bash
+python3 -m pip install torch==2.8.0+cu126 torchvision==0.23.0+cu126 --index-url https://download.pytorch.org/whl/cu126
 python3 -m pip install -r requirements.txt
 ```
 
-For CUDA 12.6, install the GPU wheels before the remaining requirements:
+For CPU-only Linux, use these commands instead:
 
 ```bash
-python3 -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu126
+python3 -m pip install torch==2.8.0+cpu torchvision==0.23.0+cpu --index-url https://download.pytorch.org/whl/cpu
 python3 -m pip install -r requirements.txt
 ```
 
@@ -146,15 +154,12 @@ Test split, one seed. Chance is 6.7% (1/15).
 
 Patch rows are averaged over all 192,000 test patches. ECE (expected calibration error) is
 the occupancy-weighted absolute gap between confidence and accuracy across 15 bins; lower is better.
-The patch rows use the same PCA-reduced features for both probes. A negative information bound
-is vacuous: mutual information itself cannot be negative. The reported `I_LB` is the
-test-set estimate of a lower bound, computed as prior label entropy minus average
-cross-entropy. `K` is the number of classes; `N` is the number of evaluated predictions,
-so `1/N` averages the summed log-loss. This quantity depends on the fitted classifier;
-it is not an exact measurement of the embedding's mutual information. A bit is the
-information needed to distinguish two equally likely possibilities; base-2 logarithms
-express label uncertainty in these units. These bits do not describe memory size or
-embedding dimensionality.
+The patch rows use the same PCA-reduced features for both probes.
+
+The reported `I_LB` estimates a lower bound on scene-label information as prior label
+entropy minus mean test cross-entropy, measured in bits. It depends on the classifier
+and can be negative, in which case it is uninformative; see the
+[report](results/report/report.pdf) for definitions and interpretation.
 
 - One patch is already highly informative about the scene.
 - The GMMs are overconfident. This inflates their cross-entropy, so their mutual information
