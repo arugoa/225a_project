@@ -1,5 +1,5 @@
 """Analyses: mutual information lower bound, calibration, confusion matrix, mixture-vs-scene
-alignment (NMI, ARI, KL ranking), OOD scoring, per-patch informativeness.
+alignment (NMI, KL ranking), OOD scoring, per-patch informativeness.
 
 All functions take torch tensors (any device) and return plain Python / numpy results.
 """
@@ -9,7 +9,6 @@ import math
 import numpy as np
 import torch
 from sklearn.metrics import (
-    adjusted_rand_score,
     normalized_mutual_info_score,
     roc_auc_score,
 )
@@ -47,7 +46,7 @@ def reliability(post, y, n_bins=15):
 def mixture_vs_scene(resp, y, K, max_n=300000, seed=0):
     """Does an unlabeled shared GMM recover scenes or reusable parts?
     resp: [n, C] responsibilities of the shared GMM; y: [n] scene label of each patch's image.
-    Returns NMI, ARI, per-component class distribution, KL(p(scene|comp) || p(scene)), comp usage."""
+    Returns NMI, per-component class distribution, KL(p(scene|comp) || p(scene)), comp usage."""
     n, C = resp.shape
     if n > max_n:
         sel = torch.randperm(n, generator=torch.Generator().manual_seed(seed))[:max_n].to(
@@ -56,7 +55,6 @@ def mixture_vs_scene(resp, y, K, max_n=300000, seed=0):
         resp, y = resp[sel], y[sel]
     comp = resp.argmax(1)
     nmi = normalized_mutual_info_score(y.cpu().numpy(), comp.cpu().numpy())
-    ari = adjusted_rand_score(y.cpu().numpy(), comp.cpu().numpy())
     counts = torch.zeros(C, K, device=resp.device)
     counts.index_put_((comp, y), torch.ones(len(y), device=resp.device), accumulate=True)
     usage = counts.sum(1)
@@ -66,7 +64,6 @@ def mixture_vs_scene(resp, y, K, max_n=300000, seed=0):
     kl[usage == 0] = 0
     return {
         "nmi": nmi,
-        "ari": ari,
         "p_scene_given_comp": p_cls.cpu().numpy(),
         "kl": kl.cpu().numpy(),
         "usage": (usage / usage.sum()).cpu().numpy(),

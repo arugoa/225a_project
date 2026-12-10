@@ -52,7 +52,7 @@ def main():
             k: torch.softmax(models[k].loglik(z) + models[k].log_prior, -1)
             for k in ["gmm", "logreg"]
         }
-        fig, axs = plt.subplots(1, 2, figsize=(7.05, 2.45), gridspec_kw={"width_ratios": [1.15, 1]})
+        fig, axs = plt.subplots(1, 2, figsize=(7.05, 1.90), gridspec_kw={"width_ratios": [1.15, 1]})
         labels = [
             "All individual patches",
             "One random patch",
@@ -74,12 +74,11 @@ def main():
             yticks=np.arange(4),
             yticklabels=labels,
             xlim=(0, 104),
-            xlabel="Accuracy (%)",
+            xlabel="Accuracy (%); chance = 6.7%",
             title="(a) GMM: selecting a patch helps",
         )
         axs[0].invert_yaxis()
         axs[0].axvline(100 / 15, color="#888888", ls=":", lw=1)
-        axs[0].text(8, 3.65, "Chance: 6.7%", fontsize=7, color="#666666")
         for k, color, label in [("gmm", blue, "GMM"), ("logreg", teal, "Logistic")]:
             c, a, _, ece = reliability(posts[k], yp)
             axs[1].plot(c, a, "o-", ms=3, lw=1.4, color=color, label=f"{label} (ECE {ece:.3f})")
@@ -98,7 +97,7 @@ def main():
 
         mix = mixture_vs_scene(models["shared_gmm"].responsibilities(z), yp, 15)
         order = np.argsort(mix["kl"])
-        fig, ax = plt.subplots(figsize=(7.05, 2.45))
+        fig, ax = plt.subplots(figsize=(7.05, 2.15))
         im = ax.imshow(
             mix["p_scene_given_comp"][order].T,
             aspect="auto",

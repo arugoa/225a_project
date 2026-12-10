@@ -1,8 +1,8 @@
 \documentclass[10pt,letterpaper]{article}
-\usepackage[margin=0.68in]{geometry}
+\usepackage[margin=0.60in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern,microtype,amsmath,amssymb,graphicx,booktabs,array,xcolor}
-\usepackage[font=small,labelfont=bf,skip=5pt,hypcap=false]{caption}
+\usepackage[font=small,labelfont=bf,skip=3pt,hypcap=false]{caption}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,urlcolor=blue!55!black,citecolor=blue!55!black,linkcolor=blue!55!black]{hyperref}
 \usepackage{titlesec,fancyhdr}
@@ -12,49 +12,51 @@
 \titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
 \titlespacing*{\subsection}{0pt}{6pt}{3pt}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{4pt}
+\setlength{\parskip}{3pt}
 \setlength{\tabcolsep}{7pt}
 \pagestyle{fancy}\fancyhf{}\fancyhead[L]{\small ECE 225A \enspace / \enspace Scene information in patch embeddings}\fancyfoot[C]{\small\thepage}
 \renewcommand{\headrulewidth}{0.3pt}\setlength{\headheight}{14pt}
 \begin{document}
-\begin{center}
-{\LARGE\bfseries What Does a Patch Embedding\\[3pt] Say About the Scene?}\\[6pt]
-{\large Probabilistic Probes of Frozen DINOv3 Representations}\\[4pt]
+\setlength{\abovedisplayskip}{6pt}
+\setlength{\belowdisplayskip}{6pt}
+\setlength{\abovedisplayshortskip}{3pt}
+\setlength{\belowdisplayshortskip}{3pt}
+\begingroup\centering
+{\Large\bfseries What Does a Patch Embedding Say About the Scene?}\\[4pt]
 Arihant Jain \enspace $\cdot$ \enspace ECE 225A Project Report\\[2pt]
-{\small Code: \href{https://github.com/arugoa/225a_project}{github.com/arugoa/225a\_project}}
-\end{center}
-\begin{abstract}
-\noindent We probe frozen DINOv3 patch and classification (CLS) representations on 15 Places365 scenes using Gaussian mixture models (GMMs) and logistic regression. Individual-patch GMM accuracy is 73.3\%; minimum-entropy selection increases it to 84.4\%, versus 87.5\% for CLS. Logistic regression improves patch discrimination and its information lower bound. Shared mixture components partially align with scenes, while CLS density detects a held-out beach class with 0.938 AUROC. The results distinguish scene predictability, calibrated uncertainty, and novelty detection.
-\end{abstract}
+{\small Code: \href{https://github.com/arugoa/225a_project}{github.com/arugoa/225a\_project}}\par
+\endgroup
+\medskip
+\textbf{Abstract.} We probe frozen DINOv3 patch and classification (CLS) representations on 15 Places365 scenes using Gaussian mixture models (GMMs) and logistic regression. Individual-patch GMM accuracy is 73.3\%; minimum-entropy selection increases it to 84.4\%, versus 87.5\% for CLS. Logistic regression improves patch discrimination and its information lower bound. Shared mixture components partially align with scenes, while CLS density detects a held-out beach class with 0.938 AUROC.
 \section{Introduction}
-Scene recognition combines characteristic evidence with content shared across environments. We probe self-supervised DINOv3 features~\cite{dinov3} without updating the encoder. Our contributions are a patch--CLS comparison, entropy-based patch selection, shared-mixture analysis, and held-out-scene detection. These experiments test whether scene information also supports reliable uncertainty. Transformer patch tokens incorporate full-image context~\cite{vit}; their accuracy does not measure an independently encoded pixel crop.
+Scene recognition combines evidence at different spatial scales. Shelves may suggest a library, while sky or walls are shared across many environments. A patch embedding can therefore be predictive without identifying a scene-specific object. Understanding what these features encode matters when selecting evidence or detecting unfamiliar scenes, since classification accuracy alone does not establish reliable uncertainty.
+
+\textbf{Related work.} Vision Transformers mix information across patch tokens~\cite{vit}; DINOv3 learns dense representations through self-supervision~\cite{dinov3}, while Places supplies scene-level labels~\cite{places}. Gaussian mixtures model class-conditional feature distributions, whereas logistic regression learns class boundaries directly~\cite{bishop}. These are distinct probes of the same representation. Calibration studies show that confident predictions can be unreliable~\cite{calibration}, and generative-model research shows that high likelihood need not imply a familiar input~\cite{ood}.
+
+We compare patch and CLS classification, entropy-based selection, unlabeled component structure, and held-out-scene detection to separate discrimination, uncertainty, and novelty within frozen features. Because patch tokens incorporate full-image context, our analysis does not establish the scene information in isolated pixel crops.
 \section{Experimental Design}
 \subsection{Dataset and Representations}
-We use 250 images from each of $K=15$ Places365 scenes~\cite{places,dataset}, split by image into 150 training, 50 validation, and 50 test examples per class (seed 0). Every patch inherits its image's label; tokens from one image never cross splits. At $256\times256$ resolution, frozen DINOv3 ViT-S/16~\cite{checkpoint} produces $P=256$ patch vectors $v_{ij}\in\mathbb R^{384}$ and a classification (CLS) vector $c_i\in\mathbb R^{384}$ summarizing image $i$. Four register tokens are discarded.
+We use $K=15$ Places365 scene classes~\cite{places,dataset}, with 250 images each: 150 training, 50 validation, and 50 test (seed 0). Tokens inherit image labels and never cross image-level splits. At $256\times256$ resolution, frozen DINOv3 ViT-S/16~\cite{checkpoint} produces $P=256$ patch vectors $v_{ij}\in\mathbb R^{384}$ and a classification (CLS) summary $c_i\in\mathbb R^{384}$ for image $i$. Four register tokens are discarded.
 
-Principal component analysis (PCA) fits a mean $\mu$ and directions $U_d$ on 300,000 training patches, giving $x_{ij}=U_d^\top(v_{ij}-\mu)$. We select $d\in\{16,24,32,48\}$ by maximizing mean validation log-likelihood under probabilistic PCA (PPCA), using 100,000 validation patches~\cite{ppca}. PPCA compares predictive densities using retained-direction variance and isotropic residual noise. CLS remains unprojected. Beach is excluded from PCA and every fitted probe in the holdout experiment.
+Principal component analysis (PCA) estimates a mean $\mu$ and directions $U_d$ from 300,000 training patches: $x_{ij}=U_d^\top(v_{ij}-\mu)$. We select $d\in\{16,24,32,48\}$ by maximizing mean validation log-likelihood under probabilistic PCA (PPCA), using 100,000 validation patches~\cite{ppca}. PPCA models retained-direction variance plus isotropic residual noise. CLS remains unprojected. Beach is excluded from PCA and every fitted probe in the holdout experiment.
 \subsection{Density Models and Discriminative Baselines}
 For either representation $x\in\mathbb R^D$, scene $y$ has a diagonal Gaussian mixture~\cite{bishop}
 \begin{equation}
  p_\theta(x\mid y)=\sum_{m=1}^{M_y}\alpha_{ym}\,\mathcal N(x;\mu_{ym},\operatorname{diag}\sigma^2_{ym}),
  \qquad \alpha_{ym}\geq0,\quad \sum_m\alpha_{ym}=1.
 \end{equation}
-Here $\alpha$, $\mu$, and $\sigma^2$ are mixture weights, means, and coordinate variances. Expectation--maximization (EM) alternates soft component assignments and weighted updates after ten k-means initialization iterations~\cite{em}. Each fit adds $10^{-3}$ times its mean training-coordinate variance to the diagonal variances. For $N_y$ training vectors and $\nu_D(M)=2MD+M-1$ parameters, Bayesian information criterion (BIC)~\cite{bic} selects each scene's mixture size:
-\begin{equation}
- M_y^\star=\arg\min_{M\in\{1,2,4,8\}}
- \left[-2\sum_{n=1}^{N_y}\log p_{\hat\theta_M}(x_n\mid y)+\nu_D(M)\log N_y\right].
- \label{eq:bic}
-\end{equation}
+Here $\alpha$, $\mu$, and $\sigma^2$ are mixture weights, means, and coordinate variances. Expectation--maximization (EM) alternates soft component assignments and weighted updates after ten k-means initialization iterations~\cite{em}. Each fit adds $10^{-3}$ times its mean training-coordinate variance to the diagonal variances. For $N_y$ training vectors and $\nu_D(M)=2MD+M-1$ parameters, Bayesian information criterion (BIC)~\cite{bic} selects each scene's mixture size from $\{1,2,4,8\}$ by minimizing $-2\sum_{n=1}^{N_y}\log p_{\hat\theta_M}(x_n\mid y)+\nu_D(M)\log N_y$.
 Each fit uses at most 40,000 patches (38,400 available per scene), versus 150 CLS vectors. Equal priors give
 \begin{equation}
  q_y(x)=\frac{p_\theta(x\mid y)/K}{\sum_{c=1}^K p_\theta(x\mid c)/K},
  \qquad p_\theta(x)=\frac1K\sum_{c=1}^K p_\theta(x\mid c).
  \label{eq:bayes}
 \end{equation}
-Logistic regression learns a linear softmax posterior on standardized inputs~\cite{bishop}. Adam~\cite{adam} minimizes cross-entropy plus an $\ell_2$ weight penalty: patches use 20 epochs, learning rate 0.003, and penalty $10^{-4}$; CLS uses 300, 0.01, and $10^{-3}$. Validation accuracy selects the epoch. A separate unlabeled 32-component GMM is fit to 200,000 training patches.
-\newpage\thispagestyle{fancy}
+Logistic regression fits a linear softmax posterior to training-standardized inputs using Adam and an $\ell_2$-regularized cross-entropy loss~\cite{bishop,adam}. Validation accuracy selects the epoch; optimizer settings are provided in \texttt{train.py}. A separate 32-component GMM is fit to 200,000 unlabeled training patches.
 \subsection{Evaluation Measures}
-For scene posterior $q(x)$, predict $\hat y=\arg\max_y q_y(x)$ with confidence $\max_y q_y(x)$. Posterior entropy measures dispersion across predicted classes; prior label entropy measures uncertainty before observing $x$~\cite{bishop}:
+A bit is the information gained by distinguishing two equally likely possibilities; here it measures label uncertainty, not memory.
+
+For posterior $q(x)$, prediction and confidence are $\arg\max_yq_y(x)$ and $\max_yq_y(x)$. Posterior entropy measures class-probability dispersion; prior entropy measures uncertainty before observing $x$~\cite{bishop}:
 \begin{equation}
  h(x)=-\sum_yq_y(x)\log_2q_y(x),\qquad
  H(Y)=-\sum_y\pi_y\log_2\pi_y=\log_2K.
@@ -62,18 +64,20 @@ For scene posterior $q(x)$, predict $\hat y=\arg\max_y q_y(x)$ with confidence $
 \end{equation}
 With $\pi_y=1/K$, posterior entropy ranges from zero (certain) to $\log_2K$ (uniform); low entropy does not guarantee correctness. Patch selection chooses $j_i^\star=\arg\min_j h(x_{ij})$ across all 256 tokens, then predicts from that token alone. The baseline draws one token uniformly per image (seed 0). Each rule makes 750 image predictions without using test labels.
 
-Calibration compares confidence with correctness. Expected calibration error (ECE)~\cite{calibration} is $\sum_{b=1}^{15}(n_b/N)|a_b-c_b|$ over 15 equal-width confidence bins; $n_b$, $a_b$, and $c_b$ are bin count, mean accuracy, and mean confidence. For test cross-entropy $\widehat{\mathrm{CE}}=-N^{-1}\sum_n\log_2q_{y_n}(x_n)$, we estimate
+Calibration compares confidence with correctness. Expected calibration error (ECE)~\cite{calibration} is $\sum_{b=1}^{15}(n_b/N)|a_b-c_b|$ over 15 equal-width confidence bins; $n_b$, $a_b$, and $c_b$ are bin count, mean accuracy, and mean confidence. Here $N$ is the number of evaluated predictions: 750 for CLS or 192,000 for individual patches in the main experiment. $K$ is the number of scene classes: 15, or 14 when beach is held out.
+
+Mutual information $I(X;Y)$ measures how much observing embedding $X$ reduces uncertainty about scene $Y$. We report $\widehat I_{\mathrm{LB}}$, a classifier-dependent estimate of a lower bound on this information, in bits. Test cross-entropy averages the true-label log-loss over $N$ predictions:
 \begin{equation}
- \widehat I_{\mathrm{LB}}=H(Y)-\widehat{\mathrm{CE}},\qquad
- I(X;Y)\geq H(Y)-\mathbb E[-\log_2q_Y(X)].
+ \widehat{\mathrm{CE}}=-\frac{1}{N}\sum_{n=1}^{N}\log_2q_{y_n}(x_n),\qquad
+ \widehat I_{\mathrm{LB}}=H(Y)-\widehat{\mathrm{CE}}.
  \label{eq:information}
 \end{equation}
-Mutual information measures reduction of label uncertainty after observing a feature. The population bound follows from nonnegative conditional Kullback--Leibler (KL) divergence~\cite{information}. Test estimates can be negative when true labels receive tiny probabilities.
+The population quantity $H(Y)-\mathbb E[-\log_2q_Y(X)]$ lower-bounds $I(X;Y)$ by nonnegative conditional Kullback--Leibler (KL) divergence~\cite{information}. Its test estimate is not exact mutual information or a statistical confidence bound; a negative value is uninformative.
 \section{Results and Analysis}
 \subsection{Scene Classification and Model Selection}
-We classify all $750\times256=192{,}000$ test tokens independently and evaluate CLS on the same 750 images. Token accuracy averages correctness without pooling image predictions. Both probes share the same inputs. PPCA selects $d=48$; BIC selects eight components for each patch class and one or two for CLS.
+Classification uses 192,000 individual test patches or the same 750 images' CLS tokens. PPCA selects $d=48$; BIC chooses eight components per patch class and one or two for CLS.
 \par\begingroup\centering
-\captionof{table}{Classification, calibration, and information on 15 scenes. Chance accuracy is $1/15=6.7\%$, and prior label entropy is $\log_2 15=3.907$ bits. A negative bound is uninformative; dashes indicate metrics not computed.}
+\captionof{table}{Classification on 15 scenes: chance accuracy 6.7\%; prior label entropy 3.907 bits.}
 \label{tab:results}
 \small
 \begin{tabular}{llrrr}
@@ -83,30 +87,32 @@ Representation & Probe & Accuracy & ECE $\downarrow$ & $\widehat I_{\mathrm{LB}}
 Patch (48-D) & GMM & 73.3\% & 0.174 & 1.581\\
 Patch (48-D) & Logistic regression & 81.8\% & 0.038 & 3.061\\
 CLS (384-D) & GMM & 87.5\% & 0.117 & $-1.087$\\
-CLS (384-D) & Logistic regression & 87.7\% & --- & ---\\
+CLS (384-D) & Logistic regression & 87.7\% & 0.049 & 3.287\\
 \bottomrule
 \end{tabular}
 \par\endgroup
-BIC selects the component counts independently. An eight-component CLS mixture has 6,151 parameters versus 768 for one, with only 150 training vectors per class. Its likelihood gain must justify the penalty in Eq.~\eqref{eq:bic}.
+BIC selects the component counts independently. An eight-component CLS mixture has 6,151 parameters versus 768 for one, with only 150 training vectors per class. Its likelihood gain must justify the BIC penalty.
 
-Table~\ref{tab:results} shows an 8.5-percentage-point patch accuracy gain and a 0.136 ECE reduction from logistic regression. Thus, class discrimination is stronger than the fitted patch density suggests. CLS GMM accuracy is high, but its cross-entropy is $3.907-(-1.087)=4.994$ bits, worse than a uniform predictor. Confident errors dominate log loss and make its information bound uninformative.
+Higher $\widehat I_{\mathrm{LB}}$ means a probe's probabilities account for more scene-label uncertainty. Unlike accuracy, it penalizes low probability on the true class, including confident errors. CLS logistic regression and GMM have similar accuracy (87.7\% and 87.5\%), but bounds of 3.287 and $-1.087$ bits. The logistic posterior thus provides stronger evidence of accessible scene information; the GMM bound is uninformative. Since the CLS vectors are identical, the gap reflects probe quality. Logistic regression's lower ECE (0.049 versus 0.117) also supports better calibration.
 \par\begingroup\centering
 \includegraphics[width=0.90\linewidth]{figures/classification.pdf}
-\captionof{figure}{(a) GMM accuracy for individual tokens, a random token, the minimum-entropy token, and CLS. The selection protocol is defined in Sec.~2.3. (b) Calibration: points below the diagonal indicate overconfidence; ECE weights bins by their counts.}
+\captionof{figure}{GMM accuracy (left) and patch calibration (right); points below the diagonal indicate overconfidence.}
 \label{fig:classification}
 \par\endgroup
 \newpage\thispagestyle{fancy}
 \subsection{Entropy-Based Patch Selection}
 \label{sec:selection}
-The entropy selector from Sec.~2.3 attains 84.4\% accuracy, versus 75.7\% for the random draw and 87.5\% for CLS (Fig.~\ref{fig:classification}a). It gains 8.7 percentage points over that draw, leaving a 3.1-point gap to CLS. Yet selected entropy averages only 0.0016 bits, while 15.6\% of predictions are wrong and ECE is 0.156. The rule requires scoring all 256 tokens; confident errors remain, and full-image feature-extraction cost is unchanged.
+The entropy selector reaches 84.4\% accuracy, versus 75.7\% for a random patch and 87.5\% for CLS (Fig.~\ref{fig:classification}a). Entropy thus provides a practical proxy for finding a scene-informative patch without inspecting attention weights or training a separate selector. It selects one output token rather than aggregating tokens into a CLS summary; both representations already use backbone attention. It does not establish which token maximizes true scene information. Selected entropy is only 0.0016 bits, yet 15.6\% of predictions are wrong and ECE is 0.156. All 256 tokens must still be scored.
 \subsection{Shared Components and Scene Association}
-Each test token is assigned to its most probable shared-GMM component. Empirical scene frequencies give $r_c(y)=p(Y=y\mid C=c)$; specificity $S_c=\sum_y r_c(y)\log[r_c(y)/\pi_y]$ measures deviation from the overall scene prior~\cite{bishop}. Zero means no scene preference. Normalized mutual information (NMI) measures information shared by the partitions; adjusted Rand index (ARI) measures pairwise agreement after chance correction~\cite{metrics}. We compare specificity with mean patch-classifier entropy per component using Spearman correlation between component ranks.
+Each token is assigned to its most probable shared-GMM component. Empirical scene frequencies give $r_c(y)=p(Y=y\mid C=c)$; specificity $S_c=\sum_y r_c(y)\log[r_c(y)/\pi_y]$ measures deviation from the scene prior~\cite{bishop}.
+
+To test whether components group scenes together, we compare component assignments with scene labels. Normalized mutual information (NMI) measures how much knowing one assignment reduces uncertainty about the other: 0 indicates independence and 1 identical groupings~\cite{metrics}. We also correlate specificity with mean classifier entropy per component using Spearman ranks.
 \par\begingroup\centering
 \includegraphics[width=0.86\linewidth]{figures/mixtures.pdf}
-\captionof{figure}{Empirical $p(\text{scene}\mid\text{component})$ for hard assignments to the shared GMM, ordered by increasing specificity $S_c$. Diffuse columns span scenes; concentrated columns indicate scene association. Labels enter this analysis only after the unlabeled mixture is fit.}
+\captionof{figure}{Scene frequencies within shared-GMM components, ordered by specificity. Diffuse columns indicate sharing across scenes; concentrated columns indicate scene association. The mixture is trained without scene labels.}
 \label{fig:mixtures}
 \par\endgroup
-NMI is 0.414 and ARI is 0.197, indicating partial scene alignment (Fig.~\ref{fig:mixtures}). The five most specific components have mean classifier entropy 0.048 bits, versus 0.631 for the five least specific; rank correlation is $-0.920$. For uniform priors, $S_c=(\ln2)[\log_2K-H(Y\mid C=c)]$, where the conditional entropy is the component's scene-label entropy in bits. Specificity therefore already measures label concentration. Its confidence correlation is partly expected; semantic part discovery requires exemplars or annotations.
+NMI is 0.414, indicating partial scene alignment (Fig.~\ref{fig:mixtures}). The five most specific components have mean classifier entropy 0.048 bits, versus 0.631 for the five least specific; rank correlation is $-0.920$. For uniform priors, $S_c=(\ln2)[\log_2K-H(Y\mid C=c)]$, where the conditional entropy is the component's scene-label entropy in bits. Specificity therefore already measures label concentration. Its confidence correlation is partly expected; semantic part discovery requires exemplars or annotations.
 \subsection{Held-Out-Scene Detection}
 PCA and all probes are retrained without beach. We compare 250 unknown beach images with 700 known-scene test images, using $\log p_\theta(x)$ and maximum posterior confidence; smaller scores indicate novelty. Patch scores are averaged over tokens per image. Area under the receiver operating characteristic curve (AUROC) equals the probability that an unknown outranks a known image in novelty, counting ties by one half; 0.5 is chance~\cite{metrics}.
 \par\begingroup\centering
@@ -125,7 +131,7 @@ Repeated splits and image-level bootstrap intervals would quantify variation; ro
 
 Entropy-ranked patches could prioritize scene evidence, provided calibration and image context are retained. Density could complement a discriminative classifier as a novelty signal, with thresholds tested across unknown scenes; this experiment does not establish reliable rejection under arbitrary shifts. Implementation and analysis use PyTorch, Hugging Face, and scientific Python~\cite{software}.
 
-\textbf{Contributions and AI use.} I developed the project's ideas, concepts, and goals and designed its high-level code structure and implementation decisions, including the use of DINOv3 and the comparison of GMMs with logistic regression. All project code was AI-generated and reviewed and verified by me. AI also drafted and revised the report under my direction and feedback.
+\textbf{Contributions and AI use.} I developed the project's ideas, concepts, and goals and designed its high-level code structure and implementation decisions, including the use of DINOv3 and the comparison of GMMs with logistic regression. All project code was AI-generated, then reviewed and verified by me. AI drafted the initial report, and I revised and rewrote it myself.
 
 \begingroup
 \small
@@ -141,7 +147,7 @@ Entropy-ranked patches could prioritize scene evidence, provided calibration and
 \bibitem{bic} G. Schwarz. \emph{Estimating the Dimension of a Model}. Annals of Statistics 6(2), 461--464, 1978. \href{https://doi.org/10.1214/aos/1176344136}{doi:10.1214/aos/1176344136}.
 \bibitem{calibration} C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger. \emph{On Calibration of Modern Neural Networks}. ICML, 1321--1330, 2017. \href{https://proceedings.mlr.press/v70/guo17a.html}{PMLR 70}.
 \bibitem{information} D. Barber and F. V. Agakov. \emph{Information Maximization in Noisy Channels: A Variational Approach}. NeurIPS 16, 2003. \href{https://proceedings.neurips.cc/paper/2003/hash/a6ea8471c120fe8cc35a2954c9b9c595-Abstract.html}{Proceedings}.
-\bibitem{metrics} Metric definitions (official documentation): scikit-learn \href{https://scikit-learn.org/stable/modules/clustering.html#clustering-performance-evaluation}{NMI and ARI}, \href{https://scikit-learn.org/stable/modules/generated/sklearn.metrics.roc_auc_score.html}{ROC AUROC}; SciPy \href{https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html}{Spearman correlation}.
+\bibitem{metrics} Metric definitions (official documentation): scikit-learn \href{https://scikit-learn.org/stable/modules/clustering.html#clustering-performance-evaluation}{NMI}, \href{https://scikit-learn.org/stable/modules/generated/sklearn.metrics.roc_auc_score.html}{ROC AUROC}; SciPy \href{https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html}{Spearman correlation}.
 \bibitem{ood} E. Nalisnick, A. Matsukawa, Y. W. Teh, D. G\"or\"ur, and B. Lakshminarayanan. \emph{Do Deep Generative Models Know What They Don't Know?} ICLR, 2019. \href{https://arxiv.org/abs/1810.09136}{arXiv:1810.09136}.
 \bibitem{vit} A. Dosovitskiy et al. \emph{An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale}. ICLR, 2021. \href{https://arxiv.org/abs/2010.11929}{arXiv:2010.11929}.
 \bibitem{bishop} C. M. Bishop. \emph{Pattern Recognition and Machine Learning}. Springer, 2006, Chs. 1, 4, 9 (information theory, logistic regression, mixtures, k-means). \href{https://www.microsoft.com/en-us/research/publication/pattern-recognition-machine-learning/}{Author-hosted book}.

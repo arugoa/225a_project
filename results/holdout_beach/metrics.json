@@ -20,6 +20,11 @@
     "ece": 0.1212418652006558,
     "mi_bits": -1.493086743953339
   },
+  "cls_logreg": {
+    "image_acc": 0.8700000047683716,
+    "ece": 0.041865795297282085,
+    "mi_bits": 3.164338963740399
+  },
   "cls_logreg_image_acc": 0.8700000047683716,
   "max_mi_bits": 3.807354922057604,
   "most_informative_patch": {
@@ -31,7 +36,6 @@
   },
   "mixture": {
     "nmi": 0.41382558665606684,
-    "ari": 0.1731022570436878,
     "n_components": 32,
     "spearman_kl_vs_entropy": -0.9065249266862169,
     "lowest_kl_components": [

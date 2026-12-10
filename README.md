@@ -142,12 +142,19 @@ Test split, one seed. Chance is 6.7% (1/15).
 | Single patch | GMM | 73.3% | 0.174 | 1.58 |
 | Single patch | Logistic regression | 81.8% | 0.038 | 3.06 |
 | CLS (whole image) | GMM | 87.5% | 0.117 | uninformative (−1.09) |
-| CLS (whole image) | Logistic regression | 87.7% | not computed | not computed |
+| CLS (whole image) | Logistic regression | 87.7% | 0.049 | 3.29 |
 
 Patch rows are averaged over all 192,000 test patches. ECE (expected calibration error) is
 the occupancy-weighted absolute gap between confidence and accuracy across 15 bins; lower is better.
 The patch rows use the same PCA-reduced features for both probes. A negative information bound
-is vacuous: mutual information itself cannot be negative.
+is vacuous: mutual information itself cannot be negative. The reported `I_LB` is the
+test-set estimate of a lower bound, computed as prior label entropy minus average
+cross-entropy. `K` is the number of classes; `N` is the number of evaluated predictions,
+so `1/N` averages the summed log-loss. This quantity depends on the fitted classifier;
+it is not an exact measurement of the embedding's mutual information. A bit is the
+information needed to distinguish two equally likely possibilities; base-2 logarithms
+express label uncertainty in these units. These bits do not describe memory size or
+embedding dimensionality.
 
 - One patch is already highly informative about the scene.
 - The GMMs are overconfident. This inflates their cross-entropy, so their mutual information
@@ -166,7 +173,7 @@ It uses no labels, but all 256 patches must be scored before one can be chosen.
 
 ### Shared mixture (32 components, fit without labels)
 
-- Agreement with scene labels is moderate: NMI 0.41, ARI 0.20.
+- Agreement with scene labels is moderate: NMI 0.41.
 - The 5 most scene-specific components have a mean patch entropy of 0.05 bits, against
   0.63 bits for the 5 most shared ones (Spearman correlation between specificity and
   entropy: −0.92).

@@ -118,13 +118,19 @@ def main():
     cls_gmm_cm = A.confusion_matrix(cls_gmm_pred, y, K)
 
     cls_logreg = models["cls_logreg"]
-    cls_logreg_ll = cls_logreg.loglik(Cte)
-    cls_logreg_acc = ((cls_logreg_ll + cls_logreg.log_prior).argmax(-1) == y).float().mean().item()
+    cls_logreg_lp = torch.log_softmax(cls_logreg.loglik(Cte) + cls_logreg.log_prior, -1)
+    cls_logreg_acc = (cls_logreg_lp.argmax(-1) == y).float().mean().item()
+    _, _, _, cls_logreg_ece = A.reliability(cls_logreg_lp.exp(), y)
 
     res["cls_gmm"] = {
         "image_acc": cls_gmm_acc,
         "ece": cls_gmm_ece,
         "mi_bits": A.mutual_information_bits(cls_gmm_lp, y, K),
+    }
+    res["cls_logreg"] = {
+        "image_acc": cls_logreg_acc,
+        "ece": cls_logreg_ece,
+        "mi_bits": A.mutual_information_bits(cls_logreg_lp, y, K),
     }
     res["cls_logreg_image_acc"] = cls_logreg_acc
     res["max_mi_bits"] = float(np.log2(K))
@@ -210,7 +216,6 @@ def main():
     order_kl = np.argsort(mix["kl"])
     res["mixture"] = {
         "nmi": mix["nmi"],
-        "ari": mix["ari"],
         "n_components": C,
         "spearman_kl_vs_entropy": float(rho),
         "lowest_kl_components": order_kl[:5].tolist(),

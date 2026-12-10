@@ -58,7 +58,7 @@ ignoring labels.
 | Patch classification | Classify each test patch on its own | accuracy, ECE, mutual information bound, confusion matrix, heatmaps |
 | CLS classification | Classify each test image from its CLS embedding | accuracy, ECE, mutual information bound, confusion matrix |
 | Informative patch | Per image, take the patch with minimum entropy `H = −Σ_y p(y\|x) log₂ p(y\|x)` and classify from it alone; compare with one random patch | accuracy, ECE |
-| Mixture analysis | Assign each test patch to its most responsible shared component | NMI, ARI, `p(scene \| component)`, KL from the overall scene distribution, patch GMM entropy per component |
+| Mixture analysis | Assign each test patch to its most responsible shared component | NMI, `p(scene \| component)`, KL from the overall scene distribution, patch GMM entropy per component |
 | OOD detection | Known: test images of the training classes. Unknown: all images of the held-out class. Patch scores are averaged per image | AUROC of `log p(x)` and of maximum posterior |
 
 The mutual information bound is `log₂ K − cross-entropy` (in bits), which assumes balanced
@@ -75,7 +75,7 @@ classes. It holds for any classifier but can be negative when probabilities are 
 ## Interpreting the results
 
 - Patches within an image are correlated, so they are not independent test samples.
-- NMI and ARI use hard component assignments and ignore uncertainty in membership.
+- NMI uses hard component assignments and ignores uncertainty in membership.
 - The PCA likelihood rose with every step of the grid, so the chosen dimension reflects the
   grid's upper limit rather than a clear optimum. The same applies to the 8-component patch GMMs.
 - Specificity (KL) and entropy both measure how strongly patches point to particular scenes,
